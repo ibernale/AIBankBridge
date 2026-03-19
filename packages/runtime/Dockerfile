@@ -2,7 +2,7 @@
 # Multi-stage build, non-root user, port 8080
 
 # Pin base image to digest for supply chain security (node:20.11-alpine3.19)
-FROM node:20.11-alpine3.19@sha256:bf77dc26e48ea95fca9d1aceb5acfa69d2e546b765ec2abfb502975f1a2bf7dc AS builder
+FROM node:23.3-alpine3.19@sha256:4ebaf825598cb2f47eb2a52c4a0badf800681b49064e9cae73d3ae7a31a7ee44 AS builder
 WORKDIR /app
 
 # Copy workspace root files
@@ -23,7 +23,7 @@ RUN npm ci --ignore-scripts
 COPY packages/ ./packages/
 
 # --- Production image ---
-FROM node:20.11-alpine3.19@sha256:bf77dc26e48ea95fca9d1aceb5acfa69d2e546b765ec2abfb502975f1a2bf7dc
+FROM node:23.3-alpine3.19@sha256:4ebaf825598cb2f47eb2a52c4a0badf800681b49064e9cae73d3ae7a31a7ee44
 
 # Create non-root user
 RUN addgroup -S bankbridge && adduser -S bankbridge -G bankbridge
