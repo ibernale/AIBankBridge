@@ -18,6 +18,26 @@ import type { StepResult, ToolExecutionResult } from './types.js';
 const MAX_RETRIES = 2;
 const RETRY_DELAY_MS = 500;
 
+/** Progress event emitted during streaming tool execution */
+export interface StepProgressEvent {
+  type: 'step:start' | 'step:complete' | 'step:error' | 'step:retry' | 'execution:complete';
+  stepOrder: number;
+  totalSteps: number;
+  endpointPath: string;
+  method: string;
+  bankId: string;
+  latencyMs?: number;
+  statusCode?: number;
+  success?: boolean;
+  error?: string;
+  retryAttempt?: number;
+}
+
+export interface ExecuteOptions {
+  correlationId?: string;
+  onStepProgress?: (event: StepProgressEvent) => void;
+}
+
 export class Orchestrator {
   private readonly fieldMapper: FieldMapper;
   private readonly logger: pino.Logger;
@@ -36,9 +56,13 @@ export class Orchestrator {
     plan: BankExecutionPlan,
     inputs: Record<string, unknown>,
     credentials: SecurityCredentials,
-    correlationId?: string,
+    correlationIdOrOpts?: string | ExecuteOptions,
   ): Promise<ToolExecutionResult> {
-    const cid = correlationId ?? 'no-cid';
+    const opts = typeof correlationIdOrOpts === 'string'
+      ? { correlationId: correlationIdOrOpts }
+      : correlationIdOrOpts ?? {};
+    const cid = opts.correlationId ?? 'no-cid';
+    const onProgress = opts.onStepProgress;
     this.logger.info({ correlationId: cid, bankId: plan.bankId, steps: plan.steps.length }, 'Executing plan');
     const startTime = Date.now();
     const stepResults: StepResult[] = [];
@@ -97,6 +121,12 @@ export class Orchestrator {
       // Build step input from mapped inputs + accumulated data from previous steps
       const stepInput = this.buildStepInput(step, mappedInputs, accumulatedData);
 
+      // Emit step:start progress event
+      onProgress?.({
+        type: 'step:start', stepOrder: step.order, totalSteps: sortedSteps.length,
+        endpointPath: step.endpointPath, method: step.method, bankId: plan.bankId,
+      });
+
       // Execute step with retries
       const stepResult = await this.executeStepWithRetry(
         step,
@@ -105,9 +135,22 @@ export class Orchestrator {
         credentials,
         securityAdapter,
         plan.bankId,
+        onProgress ? (attempt) => onProgress({
+          type: 'step:retry', stepOrder: step.order, totalSteps: sortedSteps.length,
+          endpointPath: step.endpointPath, method: step.method, bankId: plan.bankId, retryAttempt: attempt,
+        }) : undefined,
       );
 
       stepResults.push(stepResult.result);
+
+      // Emit step:complete or step:error progress event
+      onProgress?.({
+        type: stepResult.result.success ? 'step:complete' : 'step:error',
+        stepOrder: step.order, totalSteps: sortedSteps.length,
+        endpointPath: step.endpointPath, method: step.method, bankId: plan.bankId,
+        latencyMs: stepResult.result.latencyMs, statusCode: stepResult.result.statusCode,
+        success: stepResult.result.success, error: stepResult.result.error,
+      });
 
       if (stepResult.result.success && stepResult.responseData) {
         // Apply output mappings and accumulate data
@@ -139,13 +182,20 @@ export class Orchestrator {
       'Plan execution completed',
     );
 
-    return {
+    const result: ToolExecutionResult = {
       success: true,
       data: canonicalOutput,
       bankId: plan.bankId,
       latencyMs: totalLatency,
       steps: stepResults,
     };
+
+    onProgress?.({
+      type: 'execution:complete', stepOrder: sortedSteps.length, totalSteps: sortedSteps.length,
+      endpointPath: '', method: '', bankId: plan.bankId, latencyMs: totalLatency, success: true,
+    });
+
+    return result;
   }
 
   private async executeStepWithRetry(
@@ -155,6 +205,7 @@ export class Orchestrator {
     credentials: SecurityCredentials,
     securityAdapter: SecurityAdapter,
     bankId: string,
+    onRetry?: (attempt: number) => void,
   ): Promise<{ result: StepResult; responseData?: Record<string, unknown> }> {
     let lastResult: StepResult | undefined;
     let responseData: Record<string, unknown> | undefined;
@@ -165,6 +216,7 @@ export class Orchestrator {
           { stepOrder: step.order, attempt },
           'Retrying step',
         );
+        onRetry?.(attempt);
         await this.delay(RETRY_DELAY_MS * attempt);
 
         // Refresh auth headers on retry in case token expired

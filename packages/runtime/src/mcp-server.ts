@@ -246,6 +246,61 @@ export class MCPServer {
       },
     );
 
+    // Streaming tool execution via SSE (Feature 12)
+    this.app.post('/mcp/tools/:toolName/execute/stream', async (request: FastifyRequest, reply: FastifyReply) => {
+      const { toolName } = request.params as { toolName: string };
+      const body = request.body as ExecuteBody;
+
+      const connectors = this.registry.getConnectors(toolName);
+      if (connectors.length === 0) {
+        return reply.status(404).send({ error: `No connectors registered for tool: ${toolName}` });
+      }
+
+      const selected = body.bankId
+        ? connectors.find(c => c.bankId === body.bankId)
+        : this.registry.selectBest(toolName);
+
+      if (!selected) {
+        return reply.status(404).send({ error: `No healthy connector for ${toolName}` });
+      }
+
+      const planKey = `${toolName}:${selected.bankId}`;
+      const plan = this.plans.get(planKey);
+      const creds = this.credentialStore.get(selected.bankId);
+
+      if (!plan || !creds) {
+        return reply.status(500).send({ error: 'Execution plan or credentials not found' });
+      }
+
+      // Set SSE headers
+      reply.raw.writeHead(200, {
+        'Content-Type': 'text/event-stream',
+        'Cache-Control': 'no-cache',
+        'Connection': 'keep-alive',
+        'X-Accel-Buffering': 'no',
+      });
+
+      const writeSSE = (event: string, data: unknown) => {
+        reply.raw.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+      };
+
+      try {
+        const result = await this.orchestrator.execute(plan, body.inputs, creds, {
+          correlationId: request.headers['x-correlation-id'] as string,
+          onStepProgress: (event) => {
+            writeSSE(event.type, event);
+          },
+        });
+
+        writeSSE('execution:result', result);
+        this.recordMetrics(toolName, result);
+      } catch (err) {
+        writeSSE('execution:error', { error: err instanceof Error ? err.message : 'Unknown error' });
+      } finally {
+        reply.raw.end();
+      }
+    });
+
     // Health per bank for a tool
     this.app.get(
       '/mcp/tools/:toolName/health',
@@ -1090,6 +1145,216 @@ export class MCPServer {
       } catch (error) {
         const msg = error instanceof Error ? error.message : 'Failed to rate';
         return reply.status(400).send({ error: msg });
+      }
+    });
+
+    // =====================================================
+    // Admin Console API
+    // =====================================================
+
+    // GET /admin/platform/metrics — CPU, memory, uptime + request throughput
+    this.app.get('/admin/platform/metrics', async (_request: FastifyRequest, reply: FastifyReply) => {
+      try {
+        const mem = process.memoryUsage();
+        const uptime = process.uptime();
+        const throughput = await db.query<{ total: number; success: number; errors: number }>(
+          `SELECT
+            COALESCE(SUM(request_count),0)::int AS total,
+            COALESCE(SUM(success_count),0)::int AS success,
+            COALESCE(SUM(error_count),0)::int AS errors
+           FROM metrics WHERE timestamp > NOW() - INTERVAL '1 hour'`,
+          [],
+        );
+        const row = throughput.rows[0] ?? { total: 0, success: 0, errors: 0 };
+        return reply.send({
+          uptime: Math.floor(uptime),
+          memory: {
+            heapUsed: mem.heapUsed,
+            heapTotal: mem.heapTotal,
+            rss: mem.rss,
+            external: mem.external,
+          },
+          throughput: {
+            requestsLastHour: row.total,
+            successLastHour: row.success,
+            errorsLastHour: row.errors,
+            successRate: row.total > 0 ? Math.round((row.success / row.total) * 100) : 100,
+          },
+          nodeVersion: process.version,
+          pid: process.pid,
+        });
+      } catch (error) {
+        return reply.status(500).send({ error: 'Failed to get platform metrics' });
+      }
+    });
+
+    // GET /admin/platform/pipelines — Pipeline stats from task_executions + llm_usage
+    this.app.get('/admin/platform/pipelines', async (request: FastifyRequest, reply: FastifyReply) => {
+      try {
+        const q = request.query as Record<string, string>;
+        const limit = Math.min(parseInt(q['limit'] ?? '50', 10), 200);
+        const tasks = await db.query(
+          `SELECT
+            te.id, te.agent_id, te.status, te.started_at, te.completed_at,
+            te.error_message,
+            EXTRACT(EPOCH FROM (te.completed_at - te.started_at))::int AS duration_sec,
+            COALESCE(lu.llm_calls, 0) AS llm_calls,
+            COALESCE(lu.total_cost_usd, 0) AS cost_usd
+           FROM task_executions te
+           LEFT JOIN (
+             SELECT task_id, COUNT(*)::int AS llm_calls, SUM(cost_usd) AS total_cost_usd
+             FROM llm_usage GROUP BY task_id
+           ) lu ON lu.task_id = te.id
+           ORDER BY te.started_at DESC LIMIT $1`,
+          [limit],
+        );
+        const summary = await db.query<{ total: number; running: number; success: number; failed: number; avg_cost: number }>(
+          `SELECT
+            COUNT(*)::int AS total,
+            COUNT(*) FILTER (WHERE status = 'running')::int AS running,
+            COUNT(*) FILTER (WHERE status = 'completed')::int AS success,
+            COUNT(*) FILTER (WHERE status = 'failed')::int AS failed,
+            AVG(lu.total_cost_usd) AS avg_cost
+           FROM task_executions te
+           LEFT JOIN (SELECT task_id, SUM(cost_usd) AS total_cost_usd FROM llm_usage GROUP BY task_id) lu ON lu.task_id = te.id
+           WHERE te.started_at > NOW() - INTERVAL '24 hours'`,
+          [],
+        );
+        return reply.send({ pipelines: tasks.rows, summary: summary.rows[0] ?? {} });
+      } catch (error) {
+        return reply.status(500).send({ error: 'Failed to get pipeline stats' });
+      }
+    });
+
+    // GET /admin/platform/logs — Audit log with filters
+    this.app.get('/admin/platform/logs', async (request: FastifyRequest, reply: FastifyReply) => {
+      try {
+        const q = request.query as Record<string, string>;
+        const conditions: string[] = [];
+        const params: unknown[] = [];
+        let idx = 1;
+
+        if (q['level']) { conditions.push(`event_type ILIKE $${idx++}`); params.push(`%${q['level']}%`); }
+        if (q['search']) { conditions.push(`(event_type ILIKE $${idx} OR entity_id ILIKE $${idx} OR details::text ILIKE $${idx})`); params.push(`%${q['search']}%`); idx++; }
+        if (q['from']) { conditions.push(`created_at >= $${idx++}`); params.push(q['from']); }
+        if (q['to']) { conditions.push(`created_at <= $${idx++}`); params.push(q['to']); }
+
+        const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
+        const limit = Math.min(parseInt(q['limit'] ?? '100', 10), 500);
+        params.push(limit);
+
+        const result = await db.query(
+          `SELECT id, event_type, entity_type, entity_id, environment, actor, details, created_at
+           FROM audit_log ${where} ORDER BY created_at DESC LIMIT $${idx}`,
+          params,
+        );
+        return reply.send({ logs: result.rows, total: result.rowCount });
+      } catch (error) {
+        return reply.status(500).send({ error: 'Failed to get logs' });
+      }
+    });
+
+    // GET /admin/ai/evaluation — LLM usage + cost breakdown by model/agent
+    this.app.get('/admin/ai/evaluation', async (request: FastifyRequest, reply: FastifyReply) => {
+      try {
+        const q = request.query as Record<string, string>;
+        const days = Math.min(parseInt(q['days'] ?? '7', 10), 90);
+
+        const byModel = await db.query(
+          `SELECT
+            model,
+            COUNT(*)::int AS calls,
+            SUM(input_tokens)::int AS input_tokens,
+            SUM(output_tokens)::int AS output_tokens,
+            SUM(cost_usd)::numeric(10,4) AS total_cost_usd,
+            AVG(latency_ms)::int AS avg_latency_ms
+           FROM llm_usage
+           WHERE created_at > NOW() - ($1 || ' days')::interval
+           GROUP BY model ORDER BY total_cost_usd DESC`,
+          [days],
+        );
+
+        const byAgent = await db.query(
+          `SELECT
+            COALESCE(lu.agent_id, 'unknown') AS agent_id,
+            COUNT(*)::int AS calls,
+            SUM(lu.cost_usd)::numeric(10,4) AS total_cost_usd,
+            AVG(lu.latency_ms)::int AS avg_latency_ms
+           FROM llm_usage lu
+           WHERE lu.created_at > NOW() - ($1 || ' days')::interval
+           GROUP BY lu.agent_id ORDER BY total_cost_usd DESC`,
+          [days],
+        );
+
+        const totals = await db.query<{ calls: number; cost: number; avg_latency: number }>(
+          `SELECT COUNT(*)::int AS calls, SUM(cost_usd)::numeric(10,4) AS cost, AVG(latency_ms)::int AS avg_latency
+           FROM llm_usage WHERE created_at > NOW() - ($1 || ' days')::interval`,
+          [days],
+        );
+
+        return reply.send({
+          byModel: byModel.rows,
+          byAgent: byAgent.rows,
+          totals: totals.rows[0] ?? { calls: 0, cost: 0, avg_latency: 0 },
+          days,
+        });
+      } catch (error) {
+        return reply.status(500).send({ error: 'Failed to get evaluation data' });
+      }
+    });
+
+    // GET /admin/config/env — Non-sensitive env vars
+    this.app.get('/admin/config/env', async (_request: FastifyRequest, reply: FastifyReply) => {
+      const SAFE_KEYS = [
+        'NODE_ENV', 'LOG_LEVEL', 'PORT', 'OTEL_SERVICE_NAME',
+        'OTEL_EXPORTER_OTLP_ENDPOINT', 'REDIS_URL', 'GRAFANA_URL',
+        'VITE_REQUIRE_AUTH', 'npm_package_version',
+      ];
+      const SECRET_PATTERNS = /key|secret|password|token|credential|auth|cert|private/i;
+
+      const vars: Record<string, string> = {};
+      for (const [k, v] of Object.entries(process.env)) {
+        if (!v) continue;
+        if (SAFE_KEYS.includes(k)) {
+          vars[k] = v;
+        } else if (!SECRET_PATTERNS.test(k)) {
+          vars[k] = v.length > 80 ? v.slice(0, 80) + '…' : v;
+        }
+      }
+      return reply.send({ env: vars });
+    });
+
+    // GET /admin/config/system — Runtime system info
+    this.app.get('/admin/config/system', async (_request: FastifyRequest, reply: FastifyReply) => {
+      try {
+        const migrationResult = await db.query(
+          `SELECT version, name, applied_at FROM schema_migrations ORDER BY version DESC LIMIT 10`,
+          [],
+        );
+        const tableCount = await db.query<{ count: number }>(
+          `SELECT COUNT(*)::int as count FROM information_schema.tables WHERE table_schema = 'public'`,
+          [],
+        );
+        return reply.send({
+          version: process.env['npm_package_version'] ?? '0.0.0',
+          nodeVersion: process.version,
+          platform: process.platform,
+          arch: process.arch,
+          uptime: Math.floor(process.uptime()),
+          environment: process.env['NODE_ENV'] ?? 'development',
+          database: {
+            migrations: migrationResult.rows,
+            tableCount: tableCount.rows[0]?.count ?? 0,
+          },
+          features: {
+            redis: !!process.env['REDIS_URL'],
+            otel: !!process.env['OTEL_EXPORTER_OTLP_ENDPOINT'],
+            auth: !!process.env['JWT_SECRET'],
+            grafana: !!process.env['GRAFANA_URL'],
+          },
+        });
+      } catch (error) {
+        return reply.status(500).send({ error: 'Failed to get system info' });
       }
     });
   }

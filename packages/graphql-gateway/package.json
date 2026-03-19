@@ -1,0 +1,13 @@
+{
+  "name": "@bankbridge/graphql-gateway",
+  "version": "1.0.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "graphql": "^16.9.0",
+    "graphql-yoga": "^5.10.0",
+    "@graphql-tools/schema": "^10.0.0"
+  }
+}
