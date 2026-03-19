@@ -16,6 +16,9 @@ export { MtlsAdapter } from './adapters/mtls.js';
 export { BasicAuthAdapter } from './adapters/basic-auth.js';
 export { HmacSha256Adapter } from './adapters/hmac-sha256.js';
 export { TimestampApiKeyAdapter } from './adapters/timestamp-api-key.js';
+export { StripeAdapter } from './adapters/stripe-adapter.js';
+export { PlaidAdapter } from './adapters/plaid-adapter.js';
+export { PSD2Adapter } from './adapters/psd2-adapter.js';
 
 export type { TokenCache } from './token-cache.js';
 export { InMemoryTokenCache, RedisTokenCache, createTokenCache } from './token-cache.js';

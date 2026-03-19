@@ -56,7 +56,10 @@ export class RedisTokenCache implements TokenCache {
   async connect(redisUrl?: string): Promise<void> {
     const url = redisUrl ?? process.env['REDIS_URL'] ?? 'redis://localhost:6379';
     const { default: Redis } = await import('ioredis');
-    this.redis = new Redis(url, {
+    // TypeScript ESM/CJS interop: ioredis default export is constructable at
+    // runtime but TypeScript resolves it as the module namespace — cast needed.
+    type RedisCtor = new (url: string, opts?: Record<string, unknown>) => NonNullable<typeof this.redis>;
+    this.redis = new (Redis as unknown as RedisCtor)(url, {
       maxRetriesPerRequest: 3,
       retryStrategy(times: number) {
         return Math.min(times * 200, 2000);

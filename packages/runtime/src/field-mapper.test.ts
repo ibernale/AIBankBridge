@@ -273,7 +273,7 @@ describe('FieldMapper', () => {
         data: { account: { balance: 2500 } },
       };
       const result = mapper.mapOutput(bankResponse, mappings);
-      expect(result.balance).toBe(2500);
+      expect(result['balance']).toBe(2500);
     });
 
     it('output date_format reverses from/to', () => {
@@ -283,7 +283,7 @@ describe('FieldMapper', () => {
         rule('date', 'fecha', 'output', { type: 'date_format', from: 'ISO', to: 'DD/MM/YYYY' }),
       ];
       const result = mapper.mapOutput({ fecha: '15/01/2024' }, mappings);
-      expect(result.date).toBe('2024-01-15');
+      expect(result['date']).toBe('2024-01-15');
     });
 
     it('output number_format reverses from/to', () => {
@@ -293,7 +293,7 @@ describe('FieldMapper', () => {
       ];
       // On output, reads european format, writes decimal
       const result = mapper.mapOutput({ importe: '1.234,56' }, mappings);
-      expect(result.amount).toBe(1234.56);
+      expect(result['amount']).toBe(1234.56);
     });
 
     it('passes through unmapped bank response fields', () => {
@@ -302,7 +302,7 @@ describe('FieldMapper', () => {
         rule('balance', 'saldo', 'output', { type: 'rename' }),
       ];
       const result = mapper.mapOutput({ saldo: 100, status: 'ok' }, mappings);
-      expect(result.status).toBe('ok');
+      expect(result['status']).toBe('ok');
     });
 
     it('handles missing nested value gracefully', () => {
@@ -320,7 +320,7 @@ describe('FieldMapper', () => {
         rule('amount', 'amount_cents', 'output', { type: 'divide', factor: 100 }),
       ];
       const result = mapper.mapOutput({ amount_cents: 5000 }, mappings);
-      expect(result.amount).toBe(50);
+      expect(result['amount']).toBe(50);
     });
   });
 });

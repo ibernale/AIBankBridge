@@ -102,7 +102,7 @@ describe('BasicAuthAdapter', () => {
   it('base64 encoding handles special characters', async () => {
     const headers = await adapter.getHeaders({ username: 'admin@bank.com', password: 'p@$$w0rd!#' });
     const expected = Buffer.from('admin@bank.com:p@$$w0rd!#').toString('base64');
-    expect(headers.Authorization).toBe(`Basic ${expected}`);
+    expect(headers['Authorization']).toBe(`Basic ${expected}`);
   });
 
   it('getHeaders throws when username is missing', async () => {
@@ -267,8 +267,8 @@ describe('TimestampApiKeyAdapter', () => {
     expect(headers['X-Api-Key']).toBe('tskey');
     expect(headers['X-Request-Timestamp']).toBeDefined();
     // Timestamp should be between before and after
-    expect(headers['X-Request-Timestamp'] >= before).toBe(true);
-    expect(headers['X-Request-Timestamp'] <= after).toBe(true);
+    expect(headers['X-Request-Timestamp']! >= before).toBe(true);
+    expect(headers['X-Request-Timestamp']! <= after).toBe(true);
   });
 
   it('getHeaders uses custom apiKeyHeader', async () => {

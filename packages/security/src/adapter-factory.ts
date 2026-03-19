@@ -7,6 +7,9 @@ import { MtlsAdapter } from './adapters/mtls.js';
 import { BasicAuthAdapter } from './adapters/basic-auth.js';
 import { HmacSha256Adapter } from './adapters/hmac-sha256.js';
 import { TimestampApiKeyAdapter } from './adapters/timestamp-api-key.js';
+import { StripeAdapter } from './adapters/stripe-adapter.js';
+import { PlaidAdapter } from './adapters/plaid-adapter.js';
+import { PSD2Adapter } from './adapters/psd2-adapter.js';
 
 const adapterCache = new Map<string, SecurityAdapter>();
 
@@ -41,6 +44,15 @@ export function createSecurityAdapter(type: SecuritySchemeType, bankId?: string)
       break;
     case 'hmac_sha256':
       adapter = new HmacSha256Adapter();
+      break;
+    case 'stripe':
+      adapter = new StripeAdapter();
+      break;
+    case 'plaid':
+      adapter = new PlaidAdapter();
+      break;
+    case 'psd2':
+      adapter = new PSD2Adapter();
       break;
     case 'custom':
       adapter = new TimestampApiKeyAdapter();

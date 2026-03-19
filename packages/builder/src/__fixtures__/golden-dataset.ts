@@ -120,8 +120,9 @@ export function createMockInventory(bankName: string, categories: string[], endp
         description: ep.summary,
         tags: [cat],
         semanticCategory: cat,
-        parameters: ep.path.includes('{') ? [{ name: ep.path.match(/\{(\w+)\}/)?.[1] ?? 'id', in: 'path', required: true }] : [],
-        requestBodySchema: ep.method === 'POST' ? { type: 'object', properties: {} } : undefined,
+        securitySchemes: [],
+        parameters: ep.path.includes('{') ? [{ name: ep.path.match(/\{(\w+)\}/)?.[1] ?? 'id', in: 'path' as const, required: true, type: 'string', description: '' }] : [],
+        requestBodySchema: ep.method === 'POST' ? { type: 'object', properties: {} } : null,
         responseSchema: { type: 'object', properties: {} },
       });
     }

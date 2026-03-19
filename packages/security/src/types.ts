@@ -7,6 +7,9 @@ export type SecuritySchemeType =
   | 'mtls'
   | 'basic'
   | 'hmac_sha256'
+  | 'stripe'
+  | 'plaid'
+  | 'psd2'
   | 'custom';
 
 export interface SecurityCredentials {

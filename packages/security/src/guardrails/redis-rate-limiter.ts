@@ -41,7 +41,10 @@ export class RedisRateLimiter {
 
     try {
       const { default: Redis } = await import('ioredis');
-      this.redis = new Redis(url, {
+      // TypeScript ESM/CJS interop: ioredis default export is constructable at
+      // runtime but TypeScript resolves it as the module namespace — cast needed.
+      type RedisCtor = new (url: string, opts?: Record<string, unknown>) => NonNullable<typeof this.redis>;
+      this.redis = new (Redis as unknown as RedisCtor)(url, {
         enableOfflineQueue: false,
         lazyConnect: true,
         connectTimeout: 3000,

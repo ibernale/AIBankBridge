@@ -57,7 +57,7 @@ describe('ConnectorRegistry', () => {
 
       const connectors = registry.getConnectors('getBalance');
       expect(connectors).toHaveLength(1);
-      expect(connectors[0].version).toBe('2.0.0');
+      expect(connectors[0]!.version).toBe('2.0.0');
     });
 
     it('allows multiple banks for the same tool', () => {
@@ -139,7 +139,7 @@ describe('ConnectorRegistry', () => {
       registry.unregister('getBalance', 'santander');
 
       expect(registry.getConnectors('getBalance')).toHaveLength(1);
-      expect(registry.getConnectors('getBalance')[0].bankId).toBe('bbva');
+      expect(registry.getConnectors('getBalance')[0]!.bankId).toBe('bbva');
     });
   });
 
@@ -189,12 +189,12 @@ describe('ConnectorRegistry', () => {
 
       const health = registry.getHealthStatus();
       expect(health['getBalance']).toHaveLength(2);
-      expect(health['getBalance'][0]).toEqual({
+      expect(health['getBalance']![0]).toEqual({
         bankId: 'santander',
         status: 'active',
         healthy: true,
       });
-      expect(health['getBalance'][1]).toEqual({
+      expect(health['getBalance']![1]).toEqual({
         bankId: 'bbva',
         status: 'error',
         healthy: false,
@@ -295,7 +295,7 @@ describe('ConnectorRegistry', () => {
       // Unregister one bank from transfer
       registry.unregister('transfer', 'santander');
       expect(registry.getConnectors('transfer')).toHaveLength(1);
-      expect(registry.getConnectors('transfer')[0].bankId).toBe('caixa');
+      expect(registry.getConnectors('transfer')[0]!.bankId).toBe('caixa');
 
       // getBalance connectors are unaffected
       expect(registry.getConnectors('getBalance')).toHaveLength(2);

@@ -1,12 +1,15 @@
 import { v4 as uuid } from 'uuid';
 import pino from 'pino';
-import type { GraphBuilder } from '@bankbridge/graph';
+import type { GraphBuilder, GraphQuery } from '@bankbridge/graph';
 import type { BankEndpointInventory, ProgressCallback } from './types.js';
+
+/** Combined interface: GraphBuilder (write) + getBankEndpoints (read) */
+type IGraphService = GraphBuilder & Pick<GraphQuery, 'getBankEndpoints'>;
 
 const logger = pino({ name: 'knowledge-graph-builder', level: process.env['LOG_LEVEL'] ?? 'info' });
 
 export class KnowledgeGraphBuilder {
-  constructor(private graphBuilder: GraphBuilder) {}
+  constructor(private graphBuilder: IGraphService) {}
 
   async indexBank(
     inventory: BankEndpointInventory,

@@ -50,7 +50,7 @@ const bankMap: Record<string, { create: () => Promise<import('express').Express>
 };
 
 async function main() {
-  const bank = bankMap[bankName];
+  const bank = bankMap[bankName!];
   if (!bank) {
     console.error(`Unknown bank: ${bankName}. Available: ${Object.keys(bankMap).join(', ')}`);
     process.exit(1);
