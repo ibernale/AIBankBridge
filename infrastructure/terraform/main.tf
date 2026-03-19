@@ -81,3 +81,16 @@ resource "google_secret_manager_secret_version" "api_key" {
   secret      = google_secret_manager_secret.api_key.id
   secret_data = var.bankbridge_api_key
 }
+
+# DATABASE_URL — stored in Secret Manager, not as plaintext env var
+resource "google_secret_manager_secret" "db_url" {
+  secret_id = "bankbridge-db-url-${var.environment}"
+  replication {
+    auto {}
+  }
+}
+
+resource "google_secret_manager_secret_version" "db_url" {
+  secret      = google_secret_manager_secret.db_url.id
+  secret_data = "postgresql://bankbridge:${var.db_password}@${google_sql_database_instance.postgres.private_ip_address}:5432/bankbridge"
+}

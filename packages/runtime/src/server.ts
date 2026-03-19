@@ -4,12 +4,18 @@ import { TaskQueue } from './task-queue.js';
 import { IntentAgent, DiscoveryAgentLLM, BuilderAgent } from '@bankbridge/builder';
 import { GuardrailPipeline, RateLimiter } from '@bankbridge/security';
 
+const isProduction = process.env['NODE_ENV'] === 'production';
+
 const logger = pino({
   name: 'bankbridge-runtime',
-  transport: {
-    target: 'pino-pretty',
-    options: { colorize: true },
-  },
+  level: process.env['LOG_LEVEL'] ?? (isProduction ? 'info' : 'debug'),
+  // Use JSON in production for Cloud Logging, pino-pretty for development
+  ...(isProduction ? {} : {
+    transport: {
+      target: 'pino-pretty',
+      options: { colorize: true },
+    },
+  }),
 });
 
 const port = parseInt(process.env['PORT'] ?? '4000', 10);

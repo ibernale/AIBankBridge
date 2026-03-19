@@ -3,8 +3,12 @@ import pino from 'pino';
 
 const logger = pino({ name: 'db', level: process.env['LOG_LEVEL'] ?? 'info' });
 
+if (!process.env['DATABASE_URL']) {
+  logger.warn('DATABASE_URL not set — database operations will fail. See .env.example for configuration.');
+}
+
 const pool = new pg.Pool({
-  connectionString: process.env['DATABASE_URL'] ?? 'postgresql://bankbridge:bankbridge-dev-2024@localhost:5435/bankbridge',
+  connectionString: process.env['DATABASE_URL'],
   max: 20,
   idleTimeoutMillis: 30000,
 });
@@ -21,6 +25,31 @@ export async function query<T extends pg.QueryResultRow = pg.QueryResultRow>(
   const result = await pool.query<T>(text, params);
   logger.debug({ query: text.slice(0, 80), rows: result.rowCount, ms: Date.now() - start }, 'DB query');
   return result;
+}
+
+/**
+ * Execute a query within a tenant-scoped context.
+ * Sets `app.current_tenant_id` on the connection for Row-Level Security (RLS).
+ * All tenant-scoped queries SHOULD use this function to enforce RLS.
+ */
+export async function tenantQuery<T extends pg.QueryResultRow = pg.QueryResultRow>(
+  tenantId: string,
+  text: string,
+  params?: unknown[],
+): Promise<pg.QueryResult<T>> {
+  const client = await pool.connect();
+  try {
+    // Set tenant context for RLS policies
+    await client.query('SET app.current_tenant_id = $1', [tenantId]);
+    const start = Date.now();
+    const result = await client.query<T>(text, params);
+    logger.debug({ tenantId, query: text.slice(0, 80), rows: result.rowCount, ms: Date.now() - start }, 'Tenant DB query');
+    return result;
+  } finally {
+    // Reset tenant context before returning connection to pool
+    await client.query('RESET app.current_tenant_id').catch(() => {});
+    client.release();
+  }
 }
 
 // --- Banks ---

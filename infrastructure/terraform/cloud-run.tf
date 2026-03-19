@@ -12,7 +12,7 @@ resource "google_cloud_run_v2_service" "runtime" {
 
   template {
     scaling {
-      min_instance_count = var.environment == "prod" ? 1 : 0
+      min_instance_count = var.environment == "prod" ? 2 : 0
       max_instance_count = var.environment == "prod" ? 10 : 3
     }
 
@@ -51,8 +51,13 @@ resource "google_cloud_run_v2_service" "runtime" {
       }
 
       env {
-        name  = "DATABASE_URL"
-        value = "postgresql://bankbridge:${var.db_password}@${google_sql_database_instance.postgres.private_ip_address}:5432/bankbridge"
+        name = "DATABASE_URL"
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.db_url.secret_id
+            version = "latest"
+          }
+        }
       }
 
       env {
@@ -111,14 +116,14 @@ resource "google_cloud_run_v2_service" "runtime" {
   }
 }
 
-# IAM: Allow unauthenticated access (for dev) or require auth (for prod)
+# IAM: Only allow authenticated service accounts to invoke Cloud Run
+# SECURITY: allUsers removed — all environments require authenticated access
 resource "google_cloud_run_v2_service_iam_member" "invoker" {
-  count    = var.environment != "prod" ? 1 : 0
   project  = var.project_id
   location = google_cloud_run_v2_service.runtime.location
   name     = google_cloud_run_v2_service.runtime.name
   role     = "roles/run.invoker"
-  member   = "allUsers"
+  member   = "serviceAccount:${var.project_id}@appspot.gserviceaccount.com"
 }
 
 # Grant Cloud Run access to Secret Manager
@@ -130,6 +135,12 @@ resource "google_secret_manager_secret_iam_member" "runtime_anthropic" {
 
 resource "google_secret_manager_secret_iam_member" "runtime_api_key" {
   secret_id = google_secret_manager_secret.api_key.secret_id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_cloud_run_v2_service.runtime.template[0].service_account}"
+}
+
+resource "google_secret_manager_secret_iam_member" "runtime_db_url" {
+  secret_id = google_secret_manager_secret.db_url.secret_id
   role      = "roles/secretmanager.secretAccessor"
   member    = "serviceAccount:${google_cloud_run_v2_service.runtime.template[0].service_account}"
 }

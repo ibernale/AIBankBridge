@@ -1,7 +1,8 @@
 # BankBridge MCP Runtime — Cloud Run Dockerfile
 # Multi-stage build, non-root user, port 8080
 
-FROM node:20-alpine AS builder
+# Pin base image to specific version for supply chain security
+FROM node:20.11-alpine3.19 AS builder
 WORKDIR /app
 
 # Copy workspace root files
@@ -22,7 +23,7 @@ RUN npm ci --ignore-scripts
 COPY packages/ ./packages/
 
 # --- Production image ---
-FROM node:20-alpine
+FROM node:20.11-alpine3.19
 
 # Create non-root user
 RUN addgroup -S bankbridge && adduser -S bankbridge -G bankbridge

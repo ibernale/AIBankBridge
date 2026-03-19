@@ -17,6 +17,7 @@ const logger = pino({ name: 'auth-middleware', level: process.env['LOG_LEVEL'] ?
 const PUBLIC_ROUTES = new Set([
   '/mcp/health',
   '/health',
+  '/ready',
   '/docs',
   '/openapi.json',
 ]);

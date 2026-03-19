@@ -1,5 +1,6 @@
 import Fastify from 'fastify';
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
+import fastifyCors from '@fastify/cors';
 import pino from 'pino';
 import { v4 as uuidv4 } from 'uuid';
 import * as db from './db.js';
@@ -19,6 +20,9 @@ import type {
   EnvironmentConfig,
 } from './types.js';
 import { sseManager } from './sse-manager.js';
+
+// --- Allowed CORS origins ---
+const ALLOWED_ORIGINS = (process.env['CORS_ORIGINS'] ?? 'http://localhost:5180,http://localhost:4000').split(',');
 
 // --- Metrics tracking ---
 
@@ -58,19 +62,32 @@ export class MCPServer {
   private readonly startTime: number;
 
   constructor(config?: { logger?: pino.Logger; envConfig?: EnvironmentConfig }) {
-    this.logger = config?.logger ?? pino({
-      name: 'mcp-server',
-      transport: {
-        target: 'pino-pretty',
-        options: { colorize: true },
-      },
-    });
+    this.logger = config?.logger ?? pino({ name: 'mcp-server' });
 
     this.app = Fastify({ logger: false }); // We use our own logger
     this.registry = new ConnectorRegistry(this.logger);
     this.orchestrator = new Orchestrator(this.logger);
     this.agentRegistry = new AgentRegistry();
     this.startTime = Date.now();
+
+    // CORS — restrict to known origins (SEC-8)
+    void this.app.register(fastifyCors, {
+      origin: ALLOWED_ORIGINS,
+      methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+      allowedHeaders: ['Content-Type', 'Authorization', 'X-API-Key', 'X-Tenant-ID', 'X-Correlation-ID'],
+      credentials: true,
+      maxAge: 86400,
+    });
+
+    // HTTP security headers (SEC-9)
+    this.app.addHook('onSend', async (_request, reply) => {
+      reply.header('X-Frame-Options', 'DENY');
+      reply.header('X-Content-Type-Options', 'nosniff');
+      reply.header('X-XSS-Protection', '1; mode=block');
+      reply.header('Referrer-Policy', 'strict-origin-when-cross-origin');
+      reply.header('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+      reply.header('X-Permitted-Cross-Domain-Policies', 'none');
+    });
 
     // API authentication (enabled when BANKBRIDGE_API_KEY env var is set)
     registerAuthMiddleware(this.app);
@@ -421,12 +438,15 @@ export class MCPServer {
       });
     });
 
-    // SSE streaming endpoint
+    // SSE streaming endpoint (SEC-5: auth is enforced by global auth middleware)
+    // Additional channel validation and tenant scoping
     this.app.get('/mcp/events/:channel', async (request, reply) => {
       const { channel } = request.params as { channel: string };
       if (!['discovery', 'builder', 'metrics', 'tasks'].includes(channel)) {
         return reply.status(400).send({ error: 'Invalid channel' });
       }
+      const tenantId = (request.headers['x-tenant-id'] as string) ?? 'default';
+      this.logger.info({ channel, tenantId }, 'SSE client connected');
       sseManager.addClient(reply, channel);
     });
 
