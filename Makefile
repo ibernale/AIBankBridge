@@ -1,4 +1,4 @@
-.PHONY: dev test build lint clean docker-build docker-up docker-down migrate help
+.PHONY: dev test build lint clean docker-build docker-up docker-down migrate load-test help
 
 DATABASE_URL ?= postgresql://bankbridge:bankbridge-dev-2024@localhost:5435/bankbridge
 
@@ -59,6 +59,15 @@ migrate: ## Run database migrations
 	PGPASSWORD=bankbridge-dev-2024 psql -h localhost -p 5435 -U bankbridge -d bankbridge -f infrastructure/migrations/002_agent_infrastructure.sql
 	PGPASSWORD=bankbridge-dev-2024 psql -h localhost -p 5435 -U bankbridge -d bankbridge -f infrastructure/migrations/003_knowledge_base.sql
 	@echo "All migrations applied"
+
+load-test: ## Run k6 smoke test against local services (requires k6 installed)
+	k6 run load-tests/scenarios/health-check.js
+
+load-test-discovery: ## Run k6 discovery flow test
+	k6 run load-tests/scenarios/discovery-flow.js
+
+load-test-spike: ## Run k6 spike test (stress test)
+	k6 run load-tests/scenarios/spike-test.js
 
 clean: ## Remove build artifacts, coverage, and node_modules
 	rm -rf dist coverage
