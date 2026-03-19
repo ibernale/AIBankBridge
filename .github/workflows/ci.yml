@@ -39,13 +39,11 @@ jobs:
           node-version-file: '.nvmrc'
           cache: 'npm'
       - run: npm ci
-      - run: npx vitest run --reporter=verbose
+      # Single run: verbose output + coverage in one pass.
+      # vitest will fail the step if coverage falls below the thresholds
+      # defined in vitest.config.ts (lines: 60, functions: 60, branches: 50).
       - name: Run tests with coverage
-        run: npx vitest run --coverage
-      - name: Check coverage thresholds
-        run: |
-          # Extract coverage from vitest output (lines coverage)
-          echo "Coverage report generated in coverage/ directory"
+        run: npx vitest run --reporter=verbose --coverage
 
   security-audit:
     name: Security Audit
@@ -110,6 +108,30 @@ jobs:
         run: docker build -f packages/runtime/Dockerfile -t bankbridge-runtime:test .
       - name: Build mock banks image
         run: docker build -f packages/mock-banks/Dockerfile -t bankbridge-mock-banks:test .
+
+  container-scan:
+    name: Container Vulnerability Scan
+    runs-on: ubuntu-latest
+    needs: [build-docker]
+    strategy:
+      matrix:
+        image:
+          - name: bankbridge-runtime
+            dockerfile: packages/runtime/Dockerfile
+          - name: bankbridge-mock-banks
+            dockerfile: packages/mock-banks/Dockerfile
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -f ${{ matrix.image.dockerfile }} -t ${{ matrix.image.name }}:scan .
+      - name: Run Trivy vulnerability scanner
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: '${{ matrix.image.name }}:scan'
+          format: 'table'
+          exit-code: '1'
+          severity: 'HIGH,CRITICAL'
+          ignore-unfixed: true
 
   build-console:
     name: Console Build

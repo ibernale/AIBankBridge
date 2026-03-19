@@ -2,7 +2,9 @@ import pino from 'pino';
 import { MCPServer } from './mcp-server.js';
 import { TaskQueue } from './task-queue.js';
 import { IntentAgent, DiscoveryAgentLLM, BuilderAgent } from '@bankbridge/builder';
-import { GuardrailPipeline, RateLimiter } from '@bankbridge/security';
+import { GuardrailPipeline, RateLimiter, RedisRateLimiter } from '@bankbridge/security';
+import { MetricsCollector, SLOTracker } from '@bankbridge/monitoring';
+import * as db from './db.js';
 
 const isProduction = process.env['NODE_ENV'] === 'production';
 
@@ -21,7 +23,11 @@ const logger = pino({
 const port = parseInt(process.env['PORT'] ?? '4000', 10);
 
 async function main(): Promise<void> {
-  const server = new MCPServer({ logger });
+  // Initialize observability — metrics collector + SLO tracker
+  const metricsCollector = new MetricsCollector(logger);
+  const sloTracker = new SLOTracker();
+
+  const server = new MCPServer({ logger, metricsCollector, sloTracker });
 
   // Register default agents for the 'default' tenant
   const agentRegistry = server.agents;
@@ -31,9 +37,13 @@ async function main(): Promise<void> {
   logger.info('Default agents registered');
 
   // Initialize Guardrails & Rate Limiter
+  // Use Redis-backed rate limiter when REDIS_URL is available for cross-instance
+  // coordination. Falls back to in-memory RateLimiter transparently.
   const guardrails = new GuardrailPipeline();
-  const rateLimiter = new RateLimiter();
-  logger.info('Guardrails and rate limiter initialized');
+  const redisLimiter = new RedisRateLimiter();
+  const redisConnected = await redisLimiter.connect();
+  const rateLimiter: RateLimiter | RedisRateLimiter = redisConnected ? redisLimiter : new RateLimiter();
+  logger.info({ backend: redisConnected ? 'redis' : 'in-memory' }, 'Rate limiter initialized');
 
   // Attach rate limiter to Fastify
   server.fastify.addHook('onRequest', async (request, reply) => {
@@ -78,11 +88,31 @@ async function main(): Promise<void> {
     taskQueue = null;
   }
 
+  // Periodic metrics flush to PostgreSQL (every 60 seconds)
+  const metricsFlushInterval = setInterval(async () => {
+    try {
+      const inserted = await metricsCollector.flushToDb(db.insertMetrics);
+      if (inserted > 0) {
+        logger.debug({ inserted }, 'Metrics flushed to DB');
+      }
+    } catch (err) {
+      logger.warn({ err }, 'Metrics flush failed — will retry next cycle');
+    }
+  }, 60_000);
+
   // Graceful shutdown
   const shutdown = async (signal: string) => {
     logger.info({ signal }, 'Shutdown signal received');
+    clearInterval(metricsFlushInterval);
+    // Final flush before shutdown
+    try {
+      await metricsCollector.flushToDb(db.insertMetrics);
+    } catch { /* best effort */ }
     if (taskQueue) {
       await taskQueue.shutdown();
+    }
+    if (redisConnected) {
+      await (rateLimiter as RedisRateLimiter).disconnect();
     }
     await server.stop();
     process.exit(0);

@@ -31,6 +31,7 @@ export {
 export {
   GuardrailPipeline,
   RateLimiter,
+  RedisRateLimiter,
   detectPII,
   maskPII,
   detectPromptInjection,

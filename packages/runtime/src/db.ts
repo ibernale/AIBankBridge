@@ -7,7 +7,9 @@ if (!process.env['DATABASE_URL']) {
   logger.warn('DATABASE_URL not set — database operations will fail. See .env.example for configuration.');
 }
 
-const pool = new pg.Pool({
+// Exported so other modules (e.g. ConnectorRegistry) can obtain a client
+// directly for RLS-scoped operations without going through the query helpers.
+export const pool = new pg.Pool({
   connectionString: process.env['DATABASE_URL'],
   max: 20,
   idleTimeoutMillis: 30000,

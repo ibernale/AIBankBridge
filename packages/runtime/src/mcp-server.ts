@@ -20,6 +20,8 @@ import type {
   EnvironmentConfig,
 } from './types.js';
 import { sseManager } from './sse-manager.js';
+import type { MetricsCollector } from '@bankbridge/monitoring';
+import type { SLOTracker } from '@bankbridge/monitoring';
 
 // --- Allowed CORS origins ---
 const ALLOWED_ORIGINS = (process.env['CORS_ORIGINS'] ?? 'http://localhost:5180,http://localhost:4000').split(',');
@@ -55,17 +57,23 @@ export class MCPServer {
   private readonly logger: pino.Logger;
   private readonly metrics: Map<string, ToolMetrics> = new Map();
 
+  // Observable metrics — injected from server.ts for persistence
+  private metricsCollector?: MetricsCollector;
+  private sloTracker?: SLOTracker;
+
   // Store execution plans and credentials per bank connector
   private readonly plans: Map<string, BankExecutionPlan> = new Map(); // key: `${toolName}:${bankId}`
   private readonly credentialStore: Map<string, SecurityCredentials> = new Map(); // key: bankId
 
   private readonly startTime: number;
 
-  constructor(config?: { logger?: pino.Logger; envConfig?: EnvironmentConfig }) {
+  constructor(config?: { logger?: pino.Logger; envConfig?: EnvironmentConfig; metricsCollector?: MetricsCollector; sloTracker?: SLOTracker }) {
     this.logger = config?.logger ?? pino({ name: 'mcp-server' });
+    this.metricsCollector = config?.metricsCollector;
+    this.sloTracker = config?.sloTracker;
 
     this.app = Fastify({ logger: false }); // We use our own logger
-    this.registry = new ConnectorRegistry(this.logger);
+    this.registry = new ConnectorRegistry(this.logger, db.pool);
     this.orchestrator = new Orchestrator(this.logger);
     this.agentRegistry = new AgentRegistry();
     this.startTime = Date.now();
@@ -818,10 +826,13 @@ export class MCPServer {
       }
     });
 
-    // SLO status
+    // SLO status — uses real SLOTracker if injected, otherwise returns defaults
     this.app.get('/api/observability/slo', async (_request: FastifyRequest, reply: FastifyReply) => {
       try {
-        // SLO tracker is injected via server.ts — this returns static data if not initialized
+        if (this.sloTracker) {
+          const slo = this.sloTracker.getSLO();
+          return reply.send({ slo, uptime: Date.now() - this.startTime });
+        }
         return reply.send({ slo: { availability: 1, latencyP95Ms: 0, errorBudgetRemaining: 1, totalRequests: 0 }, uptime: Date.now() - this.startTime });
       } catch (error) {
         return reply.status(500).send({ error: 'Failed to get SLO' });
@@ -885,6 +896,8 @@ export class MCPServer {
   // --- Server lifecycle ---
 
   async start(port: number): Promise<string> {
+    // Restore connector registrations persisted from the previous run
+    await this.registry.hydrate();
     const address = await this.app.listen({ port, host: '0.0.0.0' });
     this.logger.info({ address, port }, 'MCP Server started');
     return address;
