@@ -35,6 +35,18 @@ export interface GuardrailCheck {
   checkOutput(text: string): { passed: boolean; violations: Array<{ rule: string; severity: string; description: string }>; sanitizedContent?: string };
 }
 
+/**
+ * Optional cost cap tracker. When provided, BaseAgent will refuse to escalate
+ * to the LLM if spent has reached or exceeded budgetUsd, protecting against
+ * runaway LLM costs per task.
+ */
+export interface CostTracker {
+  /** Cumulative USD already spent by this agent execution. */
+  spent: number;
+  /** Hard limit in USD. LLM escalation is blocked once spent >= budgetUsd. */
+  budgetUsd: number;
+}
+
 export interface AgentContext {
   tenantId: string;
   taskId: string;
@@ -44,6 +56,8 @@ export interface AgentContext {
   abortSignal?: AbortSignal;
   knowledgeBase?: KnowledgeBase;
   guardrails?: GuardrailCheck;
+  /** Optional per-task spend cap. Mutated in-place by BaseAgent after each LLM call. */
+  costTracker?: CostTracker;
 }
 
 // --- Agent result ---

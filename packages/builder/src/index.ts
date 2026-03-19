@@ -30,6 +30,7 @@ export type {
   TaskStatus,
   AgentProgress,
   AgentContext,
+  CostTracker,
   LLMUsageSummary,
   AgentResult,
   Agent,

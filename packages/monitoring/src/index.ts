@@ -11,3 +11,5 @@ export { SLOTracker } from './slo-tracker.js';
 export type { SLOConfig, SLOStatus } from './slo-tracker.js';
 export { Tracer, tracer, initTracing, shutdownTracing } from './tracer.js';
 export type { Span, SpanStatus } from './tracer.js';
+export type { NotificationChannel } from './notifiers.js';
+export { SlackNotifier, WebhookNotifier, PagerDutyNotifier } from './notifiers.js';

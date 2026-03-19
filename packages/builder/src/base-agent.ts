@@ -58,6 +58,23 @@ export abstract class BaseAgent<TInput, TOutput> implements Agent<TInput, TOutpu
 
       // Step 2: Escalate to LLM
       this.emitProgress(context, 'llm_escalation', 'Escalating to LLM for higher confidence...', 40);
+
+      // Cost cap guard: abort before making any LLM call if budget exhausted
+      if (context.costTracker && context.costTracker.spent >= context.costTracker.budgetUsd) {
+        this.logger.warn(
+          { agent: this.name, spent: context.costTracker.spent, budget: context.costTracker.budgetUsd },
+          'LLM escalation blocked: cost cap reached',
+        );
+        this.emitProgress(context, 'cost_cap', 'Cost cap reached, using rule-based result', 100);
+        return {
+          success: true,
+          data: ruleResult.data,
+          confidence: ruleResult.confidence,
+          llmUsage,
+          durationMs: Date.now() - start,
+        };
+      }
+
       const llmAvailable = await context.llmClient.isAvailable();
 
       if (!llmAvailable) {
@@ -94,6 +111,11 @@ export abstract class BaseAgent<TInput, TOutput> implements Agent<TInput, TOutpu
 
       if (llmResult) {
         accumulateLLMUsage(llmUsage, llmResult.callResult);
+
+        // Update cost tracker with actual spend from this LLM call
+        if (context.costTracker) {
+          context.costTracker.spent += llmResult.callResult.costUsd;
+        }
 
         // Step 2c: Run output guardrails (redact PII)
         if (context.guardrails && typeof llmResult.data === 'object') {

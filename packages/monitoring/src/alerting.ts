@@ -1,6 +1,7 @@
 import pino from 'pino';
 import { v4 as uuidv4 } from 'uuid';
 import type { AlertRule, AlertEvent, MetricPoint } from './types.js';
+import type { NotificationChannel } from './notifiers.js';
 
 type AlertHandler = (events: AlertEvent[]) => void;
 
@@ -47,6 +48,7 @@ function extractMetric(metrics: MetricPoint, metricName: string): number | undef
 export class AlertManager {
   private readonly rules: Map<string, AlertRule> = new Map();
   private readonly handlers: AlertHandler[] = [];
+  private readonly channels: Map<string, NotificationChannel> = new Map();
   private readonly logger: pino.Logger;
 
   constructor(logger?: pino.Logger) {
@@ -117,6 +119,25 @@ export class AlertManager {
           this.logger.error({ err }, 'alert handler threw an error');
         }
       }
+
+      // Group events by notificationChannel and dispatch to registered channels
+      const grouped = new Map<string, AlertEvent[]>();
+      for (const event of events) {
+        const rule = this.rules.get(event.ruleId);
+        const channelName = rule?.notificationChannel ?? 'default';
+        const bucket = grouped.get(channelName) ?? [];
+        bucket.push(event);
+        grouped.set(channelName, bucket);
+      }
+
+      for (const [channelName, channelEvents] of grouped) {
+        const channel = this.channels.get(channelName);
+        if (!channel) continue;
+        // Fire-and-forget: don't block evaluate() on network I/O
+        void channel.notify(channelEvents).catch((err: unknown) => {
+          this.logger.error({ err, channelName }, 'notification channel delivery failed');
+        });
+      }
     }
 
     return events;
@@ -125,6 +146,15 @@ export class AlertManager {
   /** Register a callback that fires whenever alerts are triggered. */
   onAlert(callback: AlertHandler): void {
     this.handlers.push(callback);
+  }
+
+  /**
+   * Register a named notification channel (Slack, PagerDuty, webhook, etc.).
+   * Use the same name in `AlertRule.notificationChannel` to route alerts here.
+   */
+  registerChannel(name: string, channel: NotificationChannel): void {
+    this.channels.set(name, channel);
+    this.logger.info({ channelName: name }, 'notification channel registered');
   }
 
   private evaluationInterval: ReturnType<typeof setInterval> | null = null;
