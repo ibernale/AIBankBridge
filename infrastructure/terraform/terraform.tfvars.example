@@ -1,11 +1,20 @@
 # BankBridge Terraform Variables
-# Copy to terraform.tfvars and fill in values
+# Copy to terraform.tfvars and fill in values.
+# Never commit terraform.tfvars — it contains secrets.
 
 project_id         = "your-gcp-project-id"
 region             = "us-central1"
 environment        = "dev"          # dev | staging | prod
 
-# Sensitive — use TF_VAR_* env vars or a secrets manager
+# Sensitive — pass via TF_VAR_* env vars in CI, or a vault:
+#   export TF_VAR_db_password="..."
 db_password        = ""
 anthropic_api_key  = ""
 bankbridge_api_key = ""
+
+# Load balancer / HTTPS (leave empty for dev — accesses Cloud Run directly)
+domain = ""  # e.g. "api.bankbridge.example.com"
+
+# Workload Identity Federation for GitHub Actions (leave empty to skip)
+workload_identity_pool = ""  # e.g. "projects/123/locations/global/workloadIdentityPools/github-actions"
+github_repo            = ""  # e.g. "my-org/bankbridge"

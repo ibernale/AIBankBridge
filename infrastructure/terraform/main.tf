@@ -8,11 +8,16 @@ terraform {
     }
   }
 
-  # Remote state — configure for your environment
-  # backend "gcs" {
-  #   bucket = "bankbridge-terraform-state"
-  #   prefix = "runtime"
-  # }
+  # Remote state — stored in GCS for team collaboration and CI/CD.
+  # PRE-REQUISITE: Create the bucket BEFORE running `terraform init`:
+  #   gcloud storage buckets create gs://bankbridge-terraform-state \
+  #     --location=us-central1 --uniform-bucket-level-access \
+  #     --public-access-prevention
+  #   gcloud storage buckets update gs://bankbridge-terraform-state --versioning
+  backend "gcs" {
+    bucket = "bankbridge-terraform-state"
+    prefix = "runtime"
+  }
 }
 
 provider "google" {

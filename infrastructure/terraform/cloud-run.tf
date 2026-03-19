@@ -10,7 +10,14 @@ resource "google_cloud_run_v2_service" "runtime" {
   name     = "bankbridge-runtime-${var.environment}"
   location = var.region
 
+  # Ingress: via load balancer only (required for Cloud Armor WAF to apply)
+  # Traffic not going through the LB is blocked at the Cloud Run level.
+  ingress = "INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER"
+
   template {
+    # Attach the dedicated runtime service account (not the default compute SA)
+    service_account = google_service_account.runtime.email
+
     scaling {
       min_instance_count = var.environment == "prod" ? 2 : 0
       max_instance_count = var.environment == "prod" ? 10 : 3
@@ -58,6 +65,13 @@ resource "google_cloud_run_v2_service" "runtime" {
             version = "latest"
           }
         }
+      }
+
+      # REDIS_URL expected by ioredis (redis://<host>:<port>)
+      # REDIS_HOST and REDIS_PORT are also set for compatibility with other libs.
+      env {
+        name  = "REDIS_URL"
+        value = "redis://${google_redis_instance.redis.host}:${google_redis_instance.redis.port}"
       }
 
       env {
@@ -114,38 +128,47 @@ resource "google_cloud_run_v2_service" "runtime" {
     type    = "TRAFFIC_TARGET_ALLOCATION_TYPE_LATEST"
     percent = 100
   }
+
+  # Depend on IAM bindings so the SA roles are in place before Cloud Run starts
+  depends_on = [
+    google_secret_manager_secret_iam_member.runtime_anthropic,
+    google_secret_manager_secret_iam_member.runtime_api_key,
+    google_secret_manager_secret_iam_member.runtime_db_url,
+  ]
 }
 
-# IAM: Only allow authenticated service accounts to invoke Cloud Run
-# SECURITY: allUsers removed — all environments require authenticated access
-resource "google_cloud_run_v2_service_iam_member" "invoker" {
+# IAM: Allow the load balancer + authenticated callers to invoke Cloud Run.
+# The LB sends traffic via the serverless NEG (no allUsers needed).
+# The CICD SA needs invoker to run smoke tests in deploy.yml.
+resource "google_cloud_run_v2_service_iam_member" "cicd_invoker" {
   project  = var.project_id
   location = google_cloud_run_v2_service.runtime.location
   name     = google_cloud_run_v2_service.runtime.name
   role     = "roles/run.invoker"
-  member   = "serviceAccount:${var.project_id}@appspot.gserviceaccount.com"
+  member   = "serviceAccount:${google_service_account.cicd.email}"
 }
 
-# Grant Cloud Run access to Secret Manager
+# Grant the dedicated runtime SA access to its secrets
 resource "google_secret_manager_secret_iam_member" "runtime_anthropic" {
   secret_id = google_secret_manager_secret.anthropic_key.secret_id
   role      = "roles/secretmanager.secretAccessor"
-  member    = "serviceAccount:${google_cloud_run_v2_service.runtime.template[0].service_account}"
+  member    = "serviceAccount:${google_service_account.runtime.email}"
 }
 
 resource "google_secret_manager_secret_iam_member" "runtime_api_key" {
   secret_id = google_secret_manager_secret.api_key.secret_id
   role      = "roles/secretmanager.secretAccessor"
-  member    = "serviceAccount:${google_cloud_run_v2_service.runtime.template[0].service_account}"
+  member    = "serviceAccount:${google_service_account.runtime.email}"
 }
 
 resource "google_secret_manager_secret_iam_member" "runtime_db_url" {
   secret_id = google_secret_manager_secret.db_url.secret_id
   role      = "roles/secretmanager.secretAccessor"
-  member    = "serviceAccount:${google_cloud_run_v2_service.runtime.template[0].service_account}"
+  member    = "serviceAccount:${google_service_account.runtime.email}"
 }
 
-# Outputs
+# Output
 output "runtime_url" {
-  value = google_cloud_run_v2_service.runtime.uri
+  value       = google_cloud_run_v2_service.runtime.uri
+  description = "Direct Cloud Run URL (use the LB URL in production)"
 }
