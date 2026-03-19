@@ -1,12 +1,17 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
-import { Database, Wrench, Activity, Wifi, WifiOff } from 'lucide-react'
+import { Database, Wrench, Activity, Wifi, WifiOff, Settings as SettingsIcon, LogOut, ShoppingBag } from 'lucide-react'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import Discovery from './pages/Discovery'
 import Builder from './pages/Builder'
 import Operations from './pages/Operations'
+import Settings from './pages/Settings'
+import Marketplace from './pages/Marketplace'
+import Login from './pages/Login'
+import Signup from './pages/Signup'
+import { useAuth } from './hooks/useAuth'
 import type { BankInfo, DeployedConnector } from './types'
 
-type Tab = 'discovery' | 'builder' | 'operations'
+type Tab = 'discovery' | 'builder' | 'operations' | 'marketplace' | 'settings'
 
 type BackendStatus = 'connected' | 'db-only' | 'offline'
 
@@ -14,6 +19,8 @@ const tabs: { id: Tab; label: string; icon: React.ReactNode }[] = [
   { id: 'discovery', label: 'Discovery', icon: <Database size={18} /> },
   { id: 'builder', label: 'Builder', icon: <Wrench size={18} /> },
   { id: 'operations', label: 'Operations', icon: <Activity size={18} /> },
+  { id: 'marketplace', label: 'Marketplace', icon: <ShoppingBag size={18} /> },
+  { id: 'settings', label: 'Settings', icon: <SettingsIcon size={18} /> },
 ]
 
 const API_BASE = '/api'
@@ -89,6 +96,17 @@ export default function App() {
   const [banks, setBanks] = useState<BankInfo[]>([])
   const [connectors, setConnectors] = useState<DeployedConnector[]>([])
   const [backendStatus, setBackendStatus] = useState<BackendStatus>('offline')
+  const [authPage, setAuthPage] = useState<'login' | 'signup'>('login')
+  const auth = useAuth()
+
+  // Show login/signup if not in dev mode and not authenticated
+  const requireAuth = !!import.meta.env.VITE_REQUIRE_AUTH
+  if (requireAuth && !auth.isAuthenticated && !auth.isLoading) {
+    if (authPage === 'signup') {
+      return <Signup onSignup={async (name, email, password) => { const res = await auth.signup(name, email, password); return res; }} onSwitchToLogin={() => setAuthPage('login')} />
+    }
+    return <Login onLogin={auth.login} onSwitchToSignup={() => setAuthPage('signup')} />
+  }
 
   // Track previous banks for diff detection
   const prevBanksRef = useRef<BankInfo[]>([])
@@ -221,6 +239,11 @@ export default function App() {
                 {banks.length > 0 ? `${banks.length} bank${banks.length > 1 ? 's' : ''}` : 'Ready'}
               </span>
             </div>
+            {auth.isAuthenticated && (
+              <button onClick={auth.logout} className="text-slate-500 hover:text-slate-300 p-1" title="Sign out" aria-label="Sign out">
+                <LogOut size={14} aria-hidden="true" />
+              </button>
+            )}
           </div>
         </div>
       </header>
@@ -235,6 +258,12 @@ export default function App() {
           </div>
           <div role="tabpanel" id="tabpanel-operations" aria-labelledby="tab-operations" style={{ display: activeTab === 'operations' ? 'block' : 'none' }}>
             <Operations connectors={connectors} banks={banks} setConnectors={setConnectors} />
+          </div>
+          <div role="tabpanel" id="tabpanel-marketplace" aria-labelledby="tab-marketplace" style={{ display: activeTab === 'marketplace' ? 'block' : 'none' }}>
+            <Marketplace getAuthHeader={auth.getAuthHeader} />
+          </div>
+          <div role="tabpanel" id="tabpanel-settings" aria-labelledby="tab-settings" style={{ display: activeTab === 'settings' ? 'block' : 'none' }}>
+            <Settings user={auth.user} getAuthHeader={auth.getAuthHeader} />
           </div>
         </ErrorBoundary>
       </main>

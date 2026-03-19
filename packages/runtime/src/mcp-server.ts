@@ -11,7 +11,9 @@ import type { SecurityCredentials } from '@bankbridge/security';
 import { ConnectorRegistry } from './connector-registry.js';
 import { Orchestrator } from './orchestrator.js';
 import { AgentRegistry } from './agent-registry.js';
-import { registerAuthMiddleware } from './auth-middleware.js';
+import { registerAuthMiddleware, getAuthContext } from './auth-middleware.js';
+import * as authService from './auth-service.js';
+import * as marketplace from './marketplace-manager.js';
 import { executeBodySchema, registerBodySchema, validateBody } from './validation.js';
 import type {
   ConnectorRegistryEntry,
@@ -853,6 +855,241 @@ export class MCPServer {
         return reply.send({ metrics });
       } catch (error) {
         return reply.status(500).send({ error: 'Failed to get metrics' });
+      }
+    });
+
+    // =====================================================
+    // Tenant Management & Authentication (Feature 10)
+    // =====================================================
+
+    // POST /api/tenants — Signup (public, creates tenant + admin user + API key)
+    this.app.post('/api/tenants', async (request: FastifyRequest, reply: FastifyReply) => {
+      try {
+        const { name, email, password } = request.body as { name: string; email: string; password: string };
+        const result = await authService.createTenant(name, email, password);
+        return reply.status(201).send({
+          tenantId: result.tenantId,
+          userId: result.userId,
+          apiKey: result.apiKey,
+          message: 'Tenant created. Save your API key — it will not be shown again.',
+        });
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : 'Failed to create tenant';
+        return reply.status(400).send({ error: msg });
+      }
+    });
+
+    // POST /api/auth/login — Authenticate with email/password → JWT tokens
+    this.app.post('/api/auth/login', async (request: FastifyRequest, reply: FastifyReply) => {
+      try {
+        const { email, password } = request.body as { email: string; password: string };
+        const result = await authService.authenticateUser(email, password);
+        return reply.send({
+          accessToken: result.accessToken,
+          refreshToken: result.refreshToken,
+          expiresIn: result.expiresIn,
+          user: result.user,
+        });
+      } catch (error) {
+        return reply.status(401).send({ error: 'Invalid email or password' });
+      }
+    });
+
+    // POST /api/auth/refresh — Refresh access token
+    this.app.post('/api/auth/refresh', async (request: FastifyRequest, reply: FastifyReply) => {
+      try {
+        const { refreshToken } = request.body as { refreshToken: string };
+        const result = await authService.refreshAccessToken(refreshToken);
+        return reply.send(result);
+      } catch (error) {
+        return reply.status(401).send({ error: 'Invalid or expired refresh token' });
+      }
+    });
+
+    // GET /api/tenants/me — Current tenant profile
+    this.app.get('/api/tenants/me', async (request: FastifyRequest, reply: FastifyReply) => {
+      const auth = getAuthContext(request);
+      if (!auth) return reply.status(401).send({ error: 'Not authenticated' });
+      try {
+        const tenant = await db.query('SELECT id, name, status, settings, plan, max_banks, max_connectors FROM tenants WHERE id = $1', [auth.tenantId]);
+        if (tenant.rows.length === 0) return reply.status(404).send({ error: 'Tenant not found' });
+        const bankCount = await db.query('SELECT COUNT(*)::int as count FROM banks WHERE tenant_id = $1', [auth.tenantId]);
+        const connectorCount = await db.query('SELECT COUNT(*)::int as count FROM mcp_tools WHERE tenant_id = $1', [auth.tenantId]);
+        return reply.send({
+          tenant: tenant.rows[0],
+          usage: {
+            banks: (bankCount.rows[0] as { count: number })?.count ?? 0,
+            connectors: (connectorCount.rows[0] as { count: number })?.count ?? 0,
+          },
+          user: auth.userId ? { id: auth.userId, email: auth.email, role: auth.role } : null,
+        });
+      } catch (error) {
+        return reply.status(500).send({ error: 'Failed to get tenant profile' });
+      }
+    });
+
+    // PATCH /api/tenants/me — Update tenant settings
+    this.app.patch('/api/tenants/me', async (request: FastifyRequest, reply: FastifyReply) => {
+      const auth = getAuthContext(request);
+      if (!auth) return reply.status(401).send({ error: 'Not authenticated' });
+      if (auth.role && auth.role !== 'admin') return reply.status(403).send({ error: 'Admin role required' });
+      try {
+        const { name, settings } = request.body as { name?: string; settings?: Record<string, unknown> };
+        const updates: string[] = [];
+        const params: unknown[] = [];
+        let idx = 1;
+        if (name) { updates.push(`name = $${idx++}`); params.push(name); }
+        if (settings) { updates.push(`settings = $${idx++}`); params.push(JSON.stringify(settings)); }
+        if (updates.length === 0) return reply.status(400).send({ error: 'No fields to update' });
+        params.push(auth.tenantId);
+        await db.query(`UPDATE tenants SET ${updates.join(', ')}, updated_at = NOW() WHERE id = $${idx}`, params);
+        return reply.send({ success: true });
+      } catch (error) {
+        return reply.status(500).send({ error: 'Failed to update tenant' });
+      }
+    });
+
+    // POST /api/tenants/me/api-keys — Generate new API key
+    this.app.post('/api/tenants/me/api-keys', async (request: FastifyRequest, reply: FastifyReply) => {
+      const auth = getAuthContext(request);
+      if (!auth) return reply.status(401).send({ error: 'Not authenticated' });
+      if (auth.role && auth.role !== 'admin') return reply.status(403).send({ error: 'Admin role required' });
+      try {
+        const { name, scopes } = request.body as { name?: string; scopes?: string[] };
+        const result = await authService.generateTenantApiKey(auth.tenantId, name ?? 'API Key', scopes);
+        return reply.status(201).send({
+          keyId: result.keyId,
+          apiKey: result.apiKey,
+          prefix: result.prefix,
+          message: 'Save this API key — it will not be shown again.',
+        });
+      } catch (error) {
+        return reply.status(500).send({ error: 'Failed to generate API key' });
+      }
+    });
+
+    // GET /api/tenants/me/api-keys — List API keys (no raw keys, only prefixes)
+    this.app.get('/api/tenants/me/api-keys', async (request: FastifyRequest, reply: FastifyReply) => {
+      const auth = getAuthContext(request);
+      if (!auth) return reply.status(401).send({ error: 'Not authenticated' });
+      try {
+        const keys = await db.query(
+          `SELECT id, name, key_prefix, scopes, last_used_at, expires_at, created_at FROM tenant_api_keys WHERE tenant_id = $1 AND revoked_at IS NULL ORDER BY created_at DESC`,
+          [auth.tenantId],
+        );
+        return reply.send({ keys: keys.rows });
+      } catch (error) {
+        return reply.status(500).send({ error: 'Failed to list API keys' });
+      }
+    });
+
+    // DELETE /api/tenants/me/api-keys/:keyId — Revoke API key
+    this.app.delete('/api/tenants/me/api-keys/:keyId', async (request: FastifyRequest, reply: FastifyReply) => {
+      const auth = getAuthContext(request);
+      if (!auth) return reply.status(401).send({ error: 'Not authenticated' });
+      if (auth.role && auth.role !== 'admin') return reply.status(403).send({ error: 'Admin role required' });
+      try {
+        const { keyId } = request.params as { keyId: string };
+        await db.query('UPDATE tenant_api_keys SET revoked_at = NOW() WHERE id = $1 AND tenant_id = $2', [keyId, auth.tenantId]);
+        return reply.send({ success: true });
+      } catch (error) {
+        return reply.status(500).send({ error: 'Failed to revoke API key' });
+      }
+    });
+
+    // GET /api/tenants/me/usage — Usage summary
+    this.app.get('/api/tenants/me/usage', async (request: FastifyRequest, reply: FastifyReply) => {
+      const auth = getAuthContext(request);
+      if (!auth) return reply.status(401).send({ error: 'Not authenticated' });
+      try {
+        const llmUsage = await db.getLLMUsageSummary(auth.tenantId);
+        const bankCount = await db.query('SELECT COUNT(*)::int as count FROM banks WHERE tenant_id = $1', [auth.tenantId]);
+        const connectorCount = await db.query('SELECT COUNT(*)::int as count FROM mcp_tools WHERE tenant_id = $1', [auth.tenantId]);
+        const taskCount = await db.query('SELECT COUNT(*)::int as count FROM task_executions WHERE tenant_id = $1', [auth.tenantId]);
+        return reply.send({
+          banks: (bankCount.rows[0] as { count: number })?.count ?? 0,
+          connectors: (connectorCount.rows[0] as { count: number })?.count ?? 0,
+          tasks: (taskCount.rows[0] as { count: number })?.count ?? 0,
+          llm: llmUsage,
+        });
+      } catch (error) {
+        return reply.status(500).send({ error: 'Failed to get usage' });
+      }
+    });
+
+    // =====================================================
+    // Connector Marketplace (Feature 11)
+    // =====================================================
+
+    // GET /api/marketplace — Browse public connectors
+    this.app.get('/api/marketplace', async (request: FastifyRequest, reply: FastifyReply) => {
+      try {
+        const q = request.query as Record<string, string>;
+        const result = await marketplace.listMarketplaceConnectors({
+          category: q['category'],
+          search: q['search'],
+          sortBy: (q['sort'] as 'rating' | 'downloads' | 'newest') ?? 'rating',
+          limit: q['limit'] ? parseInt(q['limit'], 10) : 20,
+          offset: q['offset'] ? parseInt(q['offset'], 10) : 0,
+        });
+        return reply.send(result);
+      } catch (error) {
+        return reply.status(500).send({ error: 'Failed to list marketplace connectors' });
+      }
+    });
+
+    // GET /api/marketplace/:id — Connector details
+    this.app.get('/api/marketplace/:id', async (request: FastifyRequest, reply: FastifyReply) => {
+      try {
+        const { id } = request.params as { id: string };
+        const connector = await marketplace.getMarketplaceConnector(id);
+        if (!connector) return reply.status(404).send({ error: 'Connector not found' });
+        return reply.send({ connector });
+      } catch (error) {
+        return reply.status(500).send({ error: 'Failed to get connector' });
+      }
+    });
+
+    // POST /api/marketplace — Publish connector (requires auth)
+    this.app.post('/api/marketplace', async (request: FastifyRequest, reply: FastifyReply) => {
+      const auth = getAuthContext(request);
+      if (!auth) return reply.status(401).send({ error: 'Not authenticated' });
+      try {
+        const body = request.body as { name: string; description: string; category: string; specData: Record<string, unknown>; readme?: string; bankCoverage?: string[]; tags?: string[] };
+        const connector = await marketplace.publishConnector(auth.tenantId, body);
+        return reply.status(201).send({ connector });
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : 'Failed to publish';
+        return reply.status(400).send({ error: msg });
+      }
+    });
+
+    // POST /api/marketplace/:id/install — Install connector to tenant
+    this.app.post('/api/marketplace/:id/install', async (request: FastifyRequest, reply: FastifyReply) => {
+      const auth = getAuthContext(request);
+      if (!auth) return reply.status(401).send({ error: 'Not authenticated' });
+      try {
+        const { id } = request.params as { id: string };
+        await marketplace.installConnector(auth.tenantId, id);
+        return reply.send({ success: true, message: 'Connector installed' });
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : 'Failed to install';
+        return reply.status(400).send({ error: msg });
+      }
+    });
+
+    // POST /api/marketplace/:id/rate — Rate connector
+    this.app.post('/api/marketplace/:id/rate', async (request: FastifyRequest, reply: FastifyReply) => {
+      const auth = getAuthContext(request);
+      if (!auth) return reply.status(401).send({ error: 'Not authenticated' });
+      try {
+        const { id } = request.params as { id: string };
+        const { score, review } = request.body as { score: number; review?: string };
+        await marketplace.rateConnector(auth.tenantId, id, score, review);
+        return reply.send({ success: true });
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : 'Failed to rate';
+        return reply.status(400).send({ error: msg });
       }
     });
   }
