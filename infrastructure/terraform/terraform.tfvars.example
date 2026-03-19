@@ -1,0 +1,11 @@
+# BankBridge Terraform Variables
+# Copy to terraform.tfvars and fill in values
+
+project_id         = "your-gcp-project-id"
+region             = "us-central1"
+environment        = "dev"          # dev | staging | prod
+
+# Sensitive — use TF_VAR_* env vars or a secrets manager
+db_password        = ""
+anthropic_api_key  = ""
+bankbridge_api_key = ""

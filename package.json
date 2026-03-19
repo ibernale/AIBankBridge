@@ -1,0 +1,30 @@
+{
+  "name": "bankbridge",
+  "version": "0.1.0",
+  "private": true,
+  "description": "BankBridge — AI agent abstraction layer for heterogeneous banking APIs via MCP",
+  "workspaces": [
+    "packages/*",
+    "console"
+  ],
+  "scripts": {
+    "dev": "docker compose up -d && npm run dev:banks",
+    "dev:banks": "npm run dev --workspace=packages/mock-banks",
+    "build": "npm run build --workspaces --if-present",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "lint": "eslint . --ext .ts,.tsx",
+    "typecheck": "tsc --noEmit"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.7.0",
+    "vitest": "^3.0.0",
+    "eslint": "^9.0.0",
+    "@typescript-eslint/eslint-plugin": "^8.0.0",
+    "@typescript-eslint/parser": "^8.0.0"
+  }
+}

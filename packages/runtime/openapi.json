@@ -1,0 +1,241 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "BankBridge MCP Management API",
+    "version": "1.0.0",
+    "description": "Management API for the BankBridge MCP runtime. Allows registering connectors, executing MCP tools, discovering bank APIs, and monitoring health."
+  },
+  "servers": [
+    { "url": "http://localhost:4000", "description": "Development" }
+  ],
+  "security": [
+    { "apiKey": [] },
+    { "bearerAuth": [] }
+  ],
+  "components": {
+    "securitySchemes": {
+      "apiKey": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-API-Key",
+        "description": "Set via BANKBRIDGE_API_KEY environment variable"
+      },
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Bearer token (same API key)"
+      }
+    },
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "properties": {
+          "error": { "type": "string" },
+          "message": { "type": "string" },
+          "code": { "type": "string" },
+          "correlationId": { "type": "string" }
+        }
+      },
+      "ToolExecution": {
+        "type": "object",
+        "required": ["inputs"],
+        "properties": {
+          "bankId": { "type": "string", "format": "uuid", "description": "Target bank. Omit to auto-select best available." },
+          "inputs": { "type": "object", "additionalProperties": true, "description": "Canonical input fields for the MCP tool" }
+        }
+      },
+      "ToolExecutionResult": {
+        "type": "object",
+        "properties": {
+          "success": { "type": "boolean" },
+          "data": { "type": "object" },
+          "bankId": { "type": "string" },
+          "latencyMs": { "type": "number" },
+          "correlationId": { "type": "string" },
+          "steps": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "stepOrder": { "type": "integer" },
+                "endpointPath": { "type": "string" },
+                "method": { "type": "string" },
+                "statusCode": { "type": "integer" },
+                "latencyMs": { "type": "number" },
+                "success": { "type": "boolean" }
+              }
+            }
+          }
+        }
+      },
+      "ConnectorRegistration": {
+        "type": "object",
+        "required": ["entry", "plan", "credentials"],
+        "properties": {
+          "entry": {
+            "type": "object",
+            "required": ["id", "toolName", "bankId", "bankName", "status", "version", "lastDeployed"],
+            "properties": {
+              "id": { "type": "string" },
+              "toolName": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+              "bankId": { "type": "string" },
+              "bankName": { "type": "string" },
+              "status": { "type": "string", "enum": ["active", "inactive", "error", "testing"] },
+              "version": { "type": "integer" },
+              "lastDeployed": { "type": "string" }
+            }
+          },
+          "plan": { "type": "object", "description": "BankExecutionPlan with steps, field mappings, and security config" },
+          "credentials": { "type": "object", "description": "SecurityCredentials for the bank" }
+        }
+      },
+      "DiscoveryRequest": {
+        "type": "object",
+        "required": ["bankName", "apiManagerUrl"],
+        "properties": {
+          "bankName": { "type": "string" },
+          "apiManagerUrl": { "type": "string", "format": "uri" }
+        }
+      }
+    }
+  },
+  "paths": {
+    "/health": {
+      "get": {
+        "tags": ["Health"],
+        "summary": "Liveness probe",
+        "security": [],
+        "responses": {
+          "200": { "description": "Process is alive" }
+        }
+      }
+    },
+    "/mcp/health": {
+      "get": {
+        "tags": ["Health"],
+        "summary": "Readiness probe with dependency checks",
+        "security": [],
+        "responses": {
+          "200": { "description": "Service is healthy" },
+          "503": { "description": "Service is unhealthy" }
+        }
+      }
+    },
+    "/mcp/tools": {
+      "get": {
+        "tags": ["Tools"],
+        "summary": "List all registered MCP tools",
+        "responses": {
+          "200": {
+            "description": "List of tools",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "tools": { "type": "array" },
+                    "totalTools": { "type": "integer" }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/mcp/tools/{toolName}/execute": {
+      "post": {
+        "tags": ["Tools"],
+        "summary": "Execute an MCP tool",
+        "parameters": [
+          { "name": "toolName", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/ToolExecution" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Execution result",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ToolExecutionResult" } } }
+          },
+          "400": { "description": "Validation error" },
+          "404": { "description": "Tool or bank not found" },
+          "503": { "description": "Connector unavailable" }
+        }
+      }
+    },
+    "/mcp/tools/{toolName}/health": {
+      "get": {
+        "tags": ["Tools"],
+        "summary": "Health status per bank for a tool",
+        "parameters": [
+          { "name": "toolName", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "Per-bank health" },
+          "404": { "description": "Tool not found" }
+        }
+      }
+    },
+    "/mcp/connectors/register": {
+      "post": {
+        "tags": ["Connectors"],
+        "summary": "Register a new connector",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/ConnectorRegistration" }
+            }
+          }
+        },
+        "responses": {
+          "201": { "description": "Connector registered" },
+          "400": { "description": "Validation error" }
+        }
+      }
+    },
+    "/mcp/discover": {
+      "post": {
+        "tags": ["Discovery"],
+        "summary": "Discover a bank's API from its OpenAPI spec URL",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/DiscoveryRequest" }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Discovery result with endpoint inventory" },
+          "400": { "description": "Missing fields" },
+          "500": { "description": "Discovery failed" }
+        }
+      }
+    },
+    "/mcp/banks": {
+      "get": {
+        "tags": ["Discovery"],
+        "summary": "List all discovered banks from the registry",
+        "responses": {
+          "200": { "description": "List of banks" }
+        }
+      }
+    },
+    "/mcp/metrics": {
+      "get": {
+        "tags": ["Monitoring"],
+        "summary": "Get tool execution metrics",
+        "responses": {
+          "200": { "description": "Metrics per tool" }
+        }
+      }
+    }
+  }
+}

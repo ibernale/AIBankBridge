@@ -1,0 +1,208 @@
+version: '3.9'
+
+services:
+  # === Core Infrastructure ===
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: bankbridge-postgres
+    environment:
+      POSTGRES_DB: bankbridge
+      POSTGRES_USER: bankbridge
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-bankbridge-dev-2024}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./init-db.sql:/docker-entrypoint-initdb.d/init.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U bankbridge"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    networks:
+      - bankbridge
+
+  redis:
+    image: redis:7-alpine
+    container_name: bankbridge-redis
+    ports:
+      - "6379:6379"
+    command: redis-server --maxmemory 256mb --maxmemory-policy allkeys-lru
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    networks:
+      - bankbridge
+
+  neo4j:
+    image: neo4j:5-community
+    container_name: bankbridge-neo4j
+    environment:
+      NEO4J_AUTH: neo4j/${NEO4J_PASSWORD:-bankbridge-graph-2024}
+      NEO4J_PLUGINS: '["apoc"]'
+    ports:
+      - "7474:7474"  # Browser
+      - "7687:7687"  # Bolt
+    volumes:
+      - neo4j_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://localhost:7474 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - bankbridge
+
+  # === Mock Banks ===
+  nordic-bank:
+    build:
+      context: ../
+      dockerfile: packages/mock-banks/Dockerfile
+    container_name: mock-nordic-bank
+    environment:
+      BANK_NAME: nordic-bank
+      PORT: "3101"
+      LOG_LEVEL: info
+    ports:
+      - "3101:3101"
+    networks:
+      - bankbridge
+
+  mediterraneo-bank:
+    build:
+      context: ../
+      dockerfile: packages/mock-banks/Dockerfile
+    container_name: mock-mediterraneo-bank
+    environment:
+      BANK_NAME: mediterraneo-bank
+      PORT: "3102"
+      LOG_LEVEL: info
+    ports:
+      - "3102:3102"
+    networks:
+      - bankbridge
+
+  atlantic-finance:
+    build:
+      context: ../
+      dockerfile: packages/mock-banks/Dockerfile
+    container_name: mock-atlantic-finance
+    environment:
+      BANK_NAME: atlantic-finance
+      PORT: "3103"
+      LOG_LEVEL: info
+    ports:
+      - "3103:3103"
+    networks:
+      - bankbridge
+
+  central-euro-bank:
+    build:
+      context: ../
+      dockerfile: packages/mock-banks/Dockerfile
+    container_name: mock-central-euro-bank
+    environment:
+      BANK_NAME: central-euro-bank
+      PORT: "3104"
+      LOG_LEVEL: info
+    ports:
+      - "3104:3104"
+    networks:
+      - bankbridge
+
+  island-trust:
+    build:
+      context: ../
+      dockerfile: packages/mock-banks/Dockerfile
+    container_name: mock-island-trust
+    environment:
+      BANK_NAME: island-trust
+      PORT: "3105"
+      LOG_LEVEL: info
+    ports:
+      - "3105:3105"
+    networks:
+      - bankbridge
+
+  pacific-ledger:
+    build:
+      context: ../
+      dockerfile: packages/mock-banks/Dockerfile
+    container_name: mock-pacific-ledger
+    environment:
+      BANK_NAME: pacific-ledger
+      PORT: "3106"
+      LOG_LEVEL: info
+    ports:
+      - "3106:3106"
+    networks:
+      - bankbridge
+
+  urban-credit:
+    build:
+      context: ../
+      dockerfile: packages/mock-banks/Dockerfile
+    container_name: mock-urban-credit
+    environment:
+      BANK_NAME: urban-credit
+      PORT: "3107"
+      LOG_LEVEL: info
+    ports:
+      - "3107:3107"
+    networks:
+      - bankbridge
+
+  neobank360:
+    build:
+      context: ../
+      dockerfile: packages/mock-banks/Dockerfile
+    container_name: mock-neobank360
+    environment:
+      BANK_NAME: neobank360
+      PORT: "3108"
+      LOG_LEVEL: info
+    ports:
+      - "3108:3108"
+    networks:
+      - bankbridge
+
+  regional-savings:
+    build:
+      context: ../
+      dockerfile: packages/mock-banks/Dockerfile
+    container_name: mock-regional-savings
+    environment:
+      BANK_NAME: regional-savings
+      PORT: "3109"
+      LOG_LEVEL: info
+    ports:
+      - "3109:3109"
+    networks:
+      - bankbridge
+
+  traders-bank:
+    build:
+      context: ../
+      dockerfile: packages/mock-banks/Dockerfile
+    container_name: mock-traders-bank
+    environment:
+      BANK_NAME: traders-bank
+      PORT: "3110"
+      LOG_LEVEL: info
+    ports:
+      - "3110:3110"
+    networks:
+      - bankbridge
+
+volumes:
+  postgres_data:
+  redis_data:
+  neo4j_data:
+
+networks:
+  bankbridge:
+    driver: bridge

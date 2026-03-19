@@ -1,0 +1,14 @@
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: mcp-runtime
+  namespace: bankbridge
+  labels:
+    app: bankbridge
+    component: mcp-runtime
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: bankbridge
+      component: mcp-runtime
