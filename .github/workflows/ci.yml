@@ -5,6 +5,8 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  # Allow this workflow to be called by other workflows (e.g., deploy.yml quality gate)
+  workflow_call:
 
 env:
   NODE_VERSION: '20'

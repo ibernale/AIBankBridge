@@ -6,3 +6,6 @@ dist/
 coverage/
 .turbo/
 .next/
+
+# Kubernetes secret manifests — use Secret Manager or Sealed Secrets instead
+infrastructure/k8s/secrets.yml
