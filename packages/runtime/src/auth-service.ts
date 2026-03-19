@@ -46,7 +46,7 @@ function createJWT(payload: Record<string, unknown>, expirySeconds: number): str
   const header = base64url(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
   const now = Math.floor(Date.now() / 1000);
   const body = base64url(JSON.stringify({ ...payload, iat: now, exp: now + expirySeconds }));
-  const signature = createHash('sha256').update(`${header}.${body}.${JWT_SECRET}`).digest('base64url');
+  const signature = createHmac('sha256', JWT_SECRET).update(`${header}.${body}`).digest('base64url');
   return `${header}.${body}.${signature}`;
 }
 
@@ -55,8 +55,10 @@ export function verifyJWT(token: string): Record<string, unknown> | null {
     const [header, body, signature] = token.split('.');
     if (!header || !body || !signature) return null;
 
-    const expectedSig = createHash('sha256').update(`${header}.${body}.${JWT_SECRET}`).digest('base64url');
-    if (signature !== expectedSig) return null;
+    const expectedSig = createHmac('sha256', JWT_SECRET).update(`${header}.${body}`).digest('base64url');
+    const sigBuf = Buffer.from(signature);
+    const expBuf = Buffer.from(expectedSig);
+    if (sigBuf.length !== expBuf.length || !timingSafeEqual(sigBuf, expBuf)) return null;
 
     const payload = JSON.parse(Buffer.from(body, 'base64url').toString());
     if (payload.exp && payload.exp < Math.floor(Date.now() / 1000)) return null;
