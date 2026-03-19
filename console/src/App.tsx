@@ -1,17 +1,18 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
-import { Database, Wrench, Activity, Wifi, WifiOff, Settings as SettingsIcon, LogOut, ShoppingBag } from 'lucide-react'
+import { Database, Wrench, Activity, Wifi, WifiOff, Settings as SettingsIcon, LogOut, ShoppingBag, Shield } from 'lucide-react'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import Discovery from './pages/Discovery'
 import Builder from './pages/Builder'
 import Operations from './pages/Operations'
 import Settings from './pages/Settings'
 import Marketplace from './pages/Marketplace'
+import Admin from './pages/Admin'
 import Login from './pages/Login'
 import Signup from './pages/Signup'
 import { useAuth } from './hooks/useAuth'
 import type { BankInfo, DeployedConnector } from './types'
 
-type Tab = 'discovery' | 'builder' | 'operations' | 'marketplace' | 'settings'
+type Tab = 'discovery' | 'builder' | 'operations' | 'marketplace' | 'settings' | 'admin'
 
 type BackendStatus = 'connected' | 'db-only' | 'offline'
 
@@ -21,6 +22,7 @@ const tabs: { id: Tab; label: string; icon: React.ReactNode }[] = [
   { id: 'operations', label: 'Operations', icon: <Activity size={18} /> },
   { id: 'marketplace', label: 'Marketplace', icon: <ShoppingBag size={18} /> },
   { id: 'settings', label: 'Settings', icon: <SettingsIcon size={18} /> },
+  { id: 'admin', label: 'Admin', icon: <Shield size={18} /> },
 ]
 
 const API_BASE = '/api'
@@ -264,6 +266,9 @@ export default function App() {
           </div>
           <div role="tabpanel" id="tabpanel-settings" aria-labelledby="tab-settings" style={{ display: activeTab === 'settings' ? 'block' : 'none' }}>
             <Settings user={auth.user} getAuthHeader={auth.getAuthHeader} />
+          </div>
+          <div role="tabpanel" id="tabpanel-admin" aria-labelledby="tab-admin" style={{ display: activeTab === 'admin' ? 'block' : 'none', height: 'calc(100vh - 9rem)' }}>
+            {activeTab === 'admin' && <Admin />}
           </div>
         </ErrorBoundary>
       </main>
