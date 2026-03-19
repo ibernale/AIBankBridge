@@ -3,7 +3,7 @@ import { MCPServer } from './mcp-server.js';
 import { TaskQueue } from './task-queue.js';
 import { IntentAgent, DiscoveryAgentLLM, BuilderAgent } from '@bankbridge/builder';
 import { GuardrailPipeline, RateLimiter, RedisRateLimiter } from '@bankbridge/security';
-import { MetricsCollector, SLOTracker } from '@bankbridge/monitoring';
+import { MetricsCollector, SLOTracker, initTracing, shutdownTracing } from '@bankbridge/monitoring';
 import * as db from './db.js';
 
 const isProduction = process.env['NODE_ENV'] === 'production';
@@ -23,6 +23,9 @@ const logger = pino({
 const port = parseInt(process.env['PORT'] ?? '4000', 10);
 
 async function main(): Promise<void> {
+  // Initialize OpenTelemetry tracing (must be first — instruments HTTP/pg before they load)
+  initTracing('bankbridge-runtime');
+
   // Initialize observability — metrics collector + SLO tracker
   const metricsCollector = new MetricsCollector(logger);
   const sloTracker = new SLOTracker();
@@ -114,6 +117,7 @@ async function main(): Promise<void> {
     if (redisConnected) {
       await (rateLimiter as RedisRateLimiter).disconnect();
     }
+    await shutdownTracing();
     await server.stop();
     process.exit(0);
   };

@@ -36,18 +36,18 @@ export default function ProgressModal({ taskId, title, onComplete, onClose }: Pr
   const Icon = cfg.icon
 
   return (
-    <div className="bg-slate-800 rounded-lg border border-slate-700 p-4 space-y-3">
+    <div className="bg-slate-800 rounded-lg border border-slate-700 p-4 space-y-3" role="dialog" aria-modal="true" aria-labelledby={`progress-title-${taskId}`} aria-live="polite">
       <div className="flex items-center justify-between">
-        <h4 className="text-sm font-medium text-slate-200">{title}</h4>
+        <h4 id={`progress-title-${taskId}`} className="text-sm font-medium text-slate-200">{title}</h4>
         {onClose && (status === 'completed' || status === 'failed') && (
-          <button onClick={onClose} className="text-slate-500 hover:text-slate-300">
-            <X size={14} />
+          <button onClick={onClose} className="text-slate-500 hover:text-slate-300" aria-label="Close progress dialog">
+            <X size={14} aria-hidden="true" />
           </button>
         )}
       </div>
 
       <div className="flex items-center gap-2">
-        <Icon size={16} className={`${cfg.color} ${status === 'active' || status === 'pending' ? 'animate-spin' : ''}`} />
+        <Icon size={16} className={`${cfg.color} ${status === 'active' || status === 'pending' ? 'animate-spin' : ''}`} aria-hidden="true" />
         <span className={`text-sm ${cfg.color}`}>{cfg.label}</span>
         {elapsed > 0 && status === 'active' && (
           <span className="text-xs text-slate-500 ml-auto">{elapsed}s</span>
@@ -60,7 +60,7 @@ export default function ProgressModal({ taskId, title, onComplete, onClose }: Pr
             <span>{phase}</span>
             <span>{progress}%</span>
           </div>
-          <div className="w-full bg-slate-700 rounded-full h-1.5">
+          <div className="w-full bg-slate-700 rounded-full h-1.5" role="progressbar" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100} aria-label={`Task progress: ${progress}%`}>
             <div
               className={`h-1.5 rounded-full transition-all ${status === 'completed' ? 'bg-green-500' : status === 'failed' ? 'bg-red-500' : 'bg-blue-500'}`}
               style={{ width: `${progress}%` }}

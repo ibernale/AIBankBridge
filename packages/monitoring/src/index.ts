@@ -9,5 +9,5 @@ export { MetricsCollector } from './metrics-collector.js';
 export { AlertManager } from './alerting.js';
 export { SLOTracker } from './slo-tracker.js';
 export type { SLOConfig, SLOStatus } from './slo-tracker.js';
-export { Tracer, tracer } from './tracer.js';
+export { Tracer, tracer, initTracing, shutdownTracing } from './tracer.js';
 export type { Span, SpanStatus } from './tracer.js';

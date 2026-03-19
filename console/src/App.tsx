@@ -183,10 +183,14 @@ export default function App() {
             <span className="text-xs text-slate-400 bg-slate-800 px-2 py-0.5 rounded">Console</span>
           </div>
 
-          <nav className="flex gap-1">
+          <nav className="flex gap-1" role="tablist" aria-label="Console navigation">
             {tabs.map(tab => (
               <button
                 key={tab.id}
+                role="tab"
+                aria-selected={activeTab === tab.id}
+                aria-controls={`tabpanel-${tab.id}`}
+                id={`tab-${tab.id}`}
                 onClick={() => setActiveTab(tab.id)}
                 className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
                   activeTab === tab.id
@@ -197,22 +201,22 @@ export default function App() {
                 {tab.icon}
                 {tab.label}
                 {tab.id === 'discovery' && banks.length > 0 && (
-                  <span className="ml-1 text-[10px] bg-blue-500/30 text-blue-300 px-1.5 py-0.5 rounded-full">{banks.length}</span>
+                  <span className="ml-1 text-[10px] bg-blue-500/30 text-blue-300 px-1.5 py-0.5 rounded-full" aria-label={`${banks.length} banks discovered`}>{banks.length}</span>
                 )}
                 {tab.id === 'operations' && connectors.length > 0 && (
-                  <span className="ml-1 text-[10px] bg-green-500/30 text-green-300 px-1.5 py-0.5 rounded-full">{connectors.length}</span>
+                  <span className="ml-1 text-[10px] bg-green-500/30 text-green-300 px-1.5 py-0.5 rounded-full" aria-label={`${connectors.length} connectors deployed`}>{connectors.length}</span>
                 )}
               </button>
             ))}
           </nav>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3" role="status" aria-live="polite" aria-label="System status">
             <div className="flex items-center gap-1.5" title={`Backend: ${status.label}`}>
-              <div className={`w-2 h-2 rounded-full ${status.color}`} />
+              <div className={`w-2 h-2 rounded-full ${status.color}`} aria-hidden="true" />
               <span className="text-xs text-slate-500">{status.label}</span>
             </div>
             <div className="flex items-center gap-1.5">
-              <div className={`w-2 h-2 rounded-full ${banks.length > 0 ? 'bg-green-500' : 'bg-slate-500'}`} />
+              <div className={`w-2 h-2 rounded-full ${banks.length > 0 ? 'bg-green-500' : 'bg-slate-500'}`} aria-hidden="true" />
               <span className="text-xs text-slate-400">
                 {banks.length > 0 ? `${banks.length} bank${banks.length > 1 ? 's' : ''}` : 'Ready'}
               </span>
@@ -221,15 +225,15 @@ export default function App() {
         </div>
       </header>
 
-      <main className="max-w-7xl mx-auto px-6 py-6">
+      <main className="max-w-7xl mx-auto px-6 py-6" aria-label="Console main content">
         <ErrorBoundary>
-          <div style={{ display: activeTab === 'discovery' ? 'block' : 'none' }}>
+          <div role="tabpanel" id="tabpanel-discovery" aria-labelledby="tab-discovery" style={{ display: activeTab === 'discovery' ? 'block' : 'none' }}>
             <Discovery banks={banks} setBanks={setBanks} />
           </div>
-          <div style={{ display: activeTab === 'builder' ? 'block' : 'none' }}>
+          <div role="tabpanel" id="tabpanel-builder" aria-labelledby="tab-builder" style={{ display: activeTab === 'builder' ? 'block' : 'none' }}>
             <Builder banks={banks} connectors={connectors} onDeploy={handleDeploy} setConnectors={setConnectors} />
           </div>
-          <div style={{ display: activeTab === 'operations' ? 'block' : 'none' }}>
+          <div role="tabpanel" id="tabpanel-operations" aria-labelledby="tab-operations" style={{ display: activeTab === 'operations' ? 'block' : 'none' }}>
             <Operations connectors={connectors} banks={banks} setConnectors={setConnectors} />
           </div>
         </ErrorBoundary>

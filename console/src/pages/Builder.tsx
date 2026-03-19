@@ -298,14 +298,14 @@ export default function Builder({ banks, connectors = [], onDeploy, setConnector
                     <span className="text-slate-300 truncate flex-1">v{conn.version}</span>
                     <span className={`text-[10px] px-1 py-0.5 rounded ${ENV_COLORS[conn.environment] ?? ''}`}>{conn.environment}</span>
                     <div className="hidden group-hover:flex items-center gap-0.5">
-                      <button onClick={e => { e.stopPropagation(); newVersion(conn) }} className="p-0.5 hover:bg-slate-600 rounded" title="New version">
-                        <Copy size={10} className="text-slate-400" />
+                      <button onClick={e => { e.stopPropagation(); newVersion(conn) }} className="p-0.5 hover:bg-slate-600 rounded" title="New version" aria-label={`Create new version of ${conn.toolName}`}>
+                        <Copy size={10} className="text-slate-400" aria-hidden="true" />
                       </button>
-                      <button onClick={e => { e.stopPropagation(); promoteConnector(conn) }} className="p-0.5 hover:bg-slate-600 rounded" title="Promote">
-                        <ArrowUpRight size={10} className="text-slate-400" />
+                      <button onClick={e => { e.stopPropagation(); promoteConnector(conn) }} className="p-0.5 hover:bg-slate-600 rounded" title="Promote" aria-label={`Promote ${conn.toolName} to next environment`}>
+                        <ArrowUpRight size={10} className="text-slate-400" aria-hidden="true" />
                       </button>
-                      <button onClick={e => { e.stopPropagation(); deleteConnector(conn.id) }} className="p-0.5 hover:bg-slate-600 rounded" title="Delete">
-                        <Trash2 size={10} className="text-red-400" />
+                      <button onClick={e => { e.stopPropagation(); deleteConnector(conn.id) }} className="p-0.5 hover:bg-slate-600 rounded" title="Delete" aria-label={`Delete connector ${conn.toolName}`}>
+                        <Trash2 size={10} className="text-red-400" aria-hidden="true" />
                       </button>
                     </div>
                   </div>
