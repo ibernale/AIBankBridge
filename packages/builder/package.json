@@ -10,17 +10,18 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@bankbridge/security": "*",
-    "@bankbridge/graph": "*",
     "@bankbridge/discovery": "*",
+    "@bankbridge/graph": "*",
+    "@bankbridge/security": "*",
     "pino": "^9.0.0",
     "pino-pretty": "^13.0.0",
-    "uuid": "^11.0.0"
+    "uuid": "^11.0.0",
+    "zod": "^4.3.6"
   },
   "devDependencies": {
     "@types/uuid": "^10.0.0",
-    "typescript": "^5.7.0",
     "tsx": "^4.0.0",
+    "typescript": "^5.7.0",
     "vitest": "^3.0.0"
   }
 }

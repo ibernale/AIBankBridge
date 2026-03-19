@@ -1,4 +1,5 @@
 import pino from 'pino';
+import type { ZodSchema, ZodError } from 'zod';
 
 const logger = pino({
   name: 'llm-client',
@@ -249,6 +250,31 @@ Respond ONLY with valid JSON. No markdown, no code fences, no explanation.
       logger.error({ content: jsonStr.slice(0, 200) }, 'Failed to parse LLM response as JSON');
       return null;
     }
+  }
+
+  /**
+   * Make a call, parse as JSON, and validate against a Zod schema.
+   * Returns null if LLM is unavailable, JSON parse fails, or schema validation fails.
+   * This is the preferred method for all LLM calls that expect structured output.
+   */
+  async callJSONValidated<T>(
+    userMessage: string,
+    schema: ZodSchema<T>,
+    options: LLMCallOptions = {},
+  ): Promise<T | null> {
+    const raw = await this.callJSON<unknown>(userMessage, options);
+    if (raw === null) return null;
+
+    const result = schema.safeParse(raw);
+    if (!result.success) {
+      logger.error(
+        { errors: result.error.issues.map(i => ({ path: i.path.join('.'), message: i.message })), raw: JSON.stringify(raw).slice(0, 300) },
+        'LLM output failed schema validation',
+      );
+      return null;
+    }
+
+    return result.data;
   }
 
   /**

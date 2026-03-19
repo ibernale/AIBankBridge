@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import pino from 'pino';
 import type { BankEndpointInventory, DiscoveredEndpoint } from '@bankbridge/discovery';
 import { getLLMClient } from './llm-client.js';
@@ -14,6 +15,25 @@ import type {
   OutputFieldSpec,
   SecurityTranslation,
 } from './types.js';
+
+// Zod schema for LLM intent analysis output validation
+const intentAnalysisSchema = z.object({
+  toolName: z.string().min(1),
+  toolDescription: z.string().min(1),
+  semanticConcept: z.enum(['accounts', 'payments', 'cards', 'loans', 'customer', 'other']),
+  requiredCapabilities: z.array(z.string()),
+  suggestedInputFields: z.array(z.object({
+    name: z.string(),
+    type: z.string(),
+    required: z.boolean().optional(),
+    description: z.string(),
+  })),
+  suggestedOutputFields: z.array(z.object({
+    name: z.string(),
+    type: z.string(),
+    description: z.string(),
+  })),
+});
 
 const logger = pino({
   name: 'mcp-intent-agent',
@@ -194,8 +214,10 @@ Valid semantic categories: accounts, payments, cards, loans, customer
 </output_schema>`;
 
     try {
-      const callResult = await context.llmClient.call(
+      // Use schema-validated JSON call for type-safe LLM output
+      const parsed = await context.llmClient.callJSONValidated(
         `Analyze this MCP tool description and produce a structured specification:\n\n"${input}"`,
+        intentAnalysisSchema,
         {
           systemPrompt: `${systemPrompt}\n\nIMPORTANT: Your response must be valid JSON only.`,
           model: 'claude-sonnet-4-20250514',
@@ -204,18 +226,13 @@ Valid semantic categories: accounts, payments, cards, loans, customer
         },
       );
 
-      if (!callResult) return null;
+      if (!parsed) return null;
 
-      let jsonStr = callResult.content.trim();
-      if (jsonStr.startsWith('```')) {
-        jsonStr = jsonStr.replace(/^```(?:json)?\n?/, '').replace(/\n?```$/, '');
-      }
-
-      const parsed = JSON.parse(jsonStr) as IntentAnalysis;
-      if (parsed?.toolName && parsed?.semanticConcept) {
-        return { data: parsed, confidence: 0.95, callResult };
-      }
-      return null;
+      return {
+        data: parsed as IntentAnalysis,
+        confidence: 0.95,
+        callResult: { content: '', model: 'claude-sonnet-4-20250514', inputTokens: 0, outputTokens: 0, latencyMs: 0, costUsd: 0, cached: false },
+      };
     } catch {
       return null;
     }
@@ -281,8 +298,9 @@ Valid semantic categories: accounts, payments, cards, loans, customer
 </output_schema>`;
 
     try {
-      const result = await llm.callJSON<IntentAnalysis>(
+      const result = await llm.callJSONValidated(
         `Analyze this MCP tool description and produce a structured specification:\n\n"${description}"`,
+        intentAnalysisSchema,
         {
           systemPrompt,
           model: 'claude-sonnet-4-20250514',
@@ -291,9 +309,9 @@ Valid semantic categories: accounts, payments, cards, loans, customer
         },
       );
 
-      if (result?.toolName && result?.semanticConcept) {
+      if (result) {
         logger.info({ toolName: result.toolName, model: 'claude-sonnet-4-20250514' }, 'LLM intent analysis succeeded');
-        return result;
+        return result as IntentAnalysis;
       }
 
       logger.warn('LLM returned incomplete intent analysis, falling back to rules');

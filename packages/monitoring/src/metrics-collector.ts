@@ -165,6 +165,67 @@ export class MetricsCollector {
     return buckets;
   }
 
+  /**
+   * Flush aggregated metrics to a persistent store via the provided insert function.
+   * Groups requests by toolId/bankId/env and inserts one MetricPoint per group.
+   * Clears the in-memory buffer after a successful flush.
+   *
+   * @param insertFn - Callback that persists a batch of MetricPoints (e.g. db.insertMetrics)
+   * @returns Number of metric rows inserted
+   */
+  async flushToDb(
+    insertFn: (batch: Array<{
+      mcpToolId: string; bankId: string; environment: string;
+      requestCount: number; successCount: number; errorCount: number;
+      latencyP50: number; latencyP95: number; latencyP99: number;
+      tokenRefreshCount: number; securityFailureCount: number; fieldMappingErrorCount: number;
+      tenantId?: string;
+    }>) => Promise<number>,
+  ): Promise<number> {
+    if (this.requests.length === 0) return 0;
+
+    // Group by toolId:bankId:env
+    const groups = new Map<string, RawRequest[]>();
+    for (const r of this.requests) {
+      const key = makeKey(r.toolId, r.bankId, r.environment);
+      const existing = groups.get(key);
+      if (existing) {
+        existing.push(r);
+      } else {
+        groups.set(key, [r]);
+      }
+    }
+
+    const batch = Array.from(groups.entries()).map(([, reqs]) => {
+      const first = reqs[0]!;
+      const latencies = reqs.map(r => r.latencyMs).sort((a, b) => a - b);
+      return {
+        mcpToolId: first.toolId,
+        bankId: first.bankId,
+        environment: first.environment,
+        requestCount: reqs.length,
+        successCount: reqs.filter(r => r.success).length,
+        errorCount: reqs.filter(r => !r.success).length,
+        latencyP50: percentile(latencies, 50),
+        latencyP95: percentile(latencies, 95),
+        latencyP99: percentile(latencies, 99),
+        tokenRefreshCount: reqs.filter(r => r.details?.['tokenRefresh'] === true).length,
+        securityFailureCount: reqs.filter(r => r.details?.['securityFailure'] === true).length,
+        fieldMappingErrorCount: reqs.filter(r => r.details?.['fieldMappingError'] === true).length,
+      };
+    });
+
+    try {
+      const inserted = await insertFn(batch);
+      this.logger.info({ groups: batch.length, totalRequests: this.requests.length, inserted }, 'metrics flushed to DB');
+      this.requests.length = 0;
+      return inserted;
+    } catch (err) {
+      this.logger.error({ err }, 'failed to flush metrics to DB — data retained in memory');
+      throw err;
+    }
+  }
+
   /** Clear all stored metrics. */
   reset(): void {
     this.requests.length = 0;

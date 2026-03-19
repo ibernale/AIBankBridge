@@ -11,9 +11,9 @@ export default defineConfig({
       include: ['packages/*/src/**/*.ts'],
       exclude: ['**/cli.ts', '**/index.ts', '**/*.test.ts', '**/types.ts', '**/evaluation/**'],
       thresholds: {
-        lines: 40,
-        functions: 40,
-        branches: 30,
+        lines: 60,
+        functions: 60,
+        branches: 50,
       },
     },
     testTimeout: 15000,

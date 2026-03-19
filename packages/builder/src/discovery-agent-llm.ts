@@ -1,7 +1,15 @@
+import { z } from 'zod';
 import type { BankEndpointInventory } from '@bankbridge/discovery';
 import type { LLMCallResult } from './llm-client.js';
 import { BaseAgent } from './base-agent.js';
 import type { AgentType, AgentContext } from './agent-types.js';
+
+// Zod schema for LLM discovery output validation
+const discoveryLLMOutputSchema = z.object({
+  suggestedTools: z.array(z.string()),
+  apiQualityScore: z.number().min(0).max(1),
+  notes: z.array(z.string()),
+});
 
 // --- Input/Output types ---
 
@@ -113,35 +121,33 @@ Provide a JSON response with:
 }`;
 
     try {
-      const callResult = await context.llmClient.call(prompt, {
-        systemPrompt: 'You are a banking API expert. Respond only with valid JSON.',
-        model: 'claude-sonnet-4-20250514',
-        maxTokens: 1024,
-        temperature: 0,
-      });
+      // Use schema-validated JSON call for type-safe LLM output
+      const parsed = await context.llmClient.callJSONValidated(
+        prompt,
+        discoveryLLMOutputSchema,
+        {
+          systemPrompt: 'You are a banking API expert. Respond only with valid JSON.',
+          model: 'claude-sonnet-4-20250514',
+          maxTokens: 1024,
+          temperature: 0,
+        },
+      );
 
-      if (!callResult) return null;
-
-      let jsonStr = callResult.content.trim();
-      if (jsonStr.startsWith('```')) {
-        jsonStr = jsonStr.replace(/^```(?:json)?\n?/, '').replace(/\n?```$/, '');
-      }
-
-      const parsed = JSON.parse(jsonStr) as {
-        suggestedTools: string[];
-        apiQualityScore: number;
-        notes: string[];
-      };
+      if (!parsed) return null;
 
       const enhanced: EnhancedInventory = {
         ...ruleBasedResult,
-        suggestedTools: parsed.suggestedTools ?? ruleBasedResult.suggestedTools,
-        apiQualityScore: parsed.apiQualityScore ?? ruleBasedResult.apiQualityScore,
-        notes: [...ruleBasedResult.notes, ...(parsed.notes ?? [])],
+        suggestedTools: parsed.suggestedTools,
+        apiQualityScore: parsed.apiQualityScore,
+        notes: [...ruleBasedResult.notes, ...parsed.notes],
       };
 
       this.emitProgress(context, 'llm_complete', 'LLM analysis complete', 90);
-      return { data: enhanced, confidence: 0.9, callResult };
+      return {
+        data: enhanced,
+        confidence: 0.9,
+        callResult: { content: '', model: 'claude-sonnet-4-20250514', inputTokens: 0, outputTokens: 0, latencyMs: 0, costUsd: 0, cached: false },
+      };
     } catch (err) {
       this.logger.warn({ err }, 'LLM enhancement failed, using rule-based result');
       return null;

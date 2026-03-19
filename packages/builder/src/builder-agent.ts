@@ -1,9 +1,24 @@
+import { z } from 'zod';
 import type { BankEndpointInventory } from '@bankbridge/discovery';
 import type { LLMCallResult } from './llm-client.js';
 import { BaseAgent } from './base-agent.js';
 import type { AgentType, AgentContext } from './agent-types.js';
 import type { MCPToolSpec, IntentAnalysis } from './types.js';
 import { MCPIntentAgent } from './mcp-intent-agent.js';
+
+// Zod schema for LLM output validation
+const builderLLMOutputSchema = z.object({
+  improvedDescription: z.string().optional(),
+  fieldMappingSuggestions: z.array(z.object({
+    bankId: z.string(),
+    canonicalField: z.string(),
+    bankField: z.string(),
+    direction: z.enum(['input', 'output', 'both']),
+    transformation: z.string(),
+  })).optional(),
+  executionPlanNotes: z.array(z.string()).optional(),
+  confidenceScore: z.number().min(0).max(1).optional(),
+});
 
 // --- Input type ---
 
@@ -108,33 +123,19 @@ Provide improvements as JSON:
 }`;
 
     try {
-      const callResult = await context.llmClient.call(prompt, {
-        systemPrompt: 'You are a banking API integration expert. Respond only with valid JSON.',
-        model: 'claude-sonnet-4-20250514',
-        maxTokens: 2048,
-        temperature: 0,
-        stream: true,
-        onToken: (token) => {
-          context.onProgress({
-            phase: 'llm_streaming',
-            message: token,
-            progress: 70,
-            data: { type: 'token' },
-          });
+      // Use schema-validated JSON call for type-safe LLM output
+      const improvements = await context.llmClient.callJSONValidated(
+        prompt,
+        builderLLMOutputSchema,
+        {
+          systemPrompt: 'You are a banking API integration expert. Respond only with valid JSON.',
+          model: 'claude-sonnet-4-20250514',
+          maxTokens: 2048,
+          temperature: 0,
         },
-      });
+      );
 
-      if (!callResult) return null;
-
-      let jsonStr = callResult.content.trim();
-      if (jsonStr.startsWith('```')) {
-        jsonStr = jsonStr.replace(/^```(?:json)?\n?/, '').replace(/\n?```$/, '');
-      }
-
-      const improvements = JSON.parse(jsonStr) as {
-        improvedDescription?: string;
-        confidenceScore?: number;
-      };
+      if (!improvements) return null;
 
       // Apply improvements to the tool spec
       const improved: MCPToolSpec = {
@@ -147,7 +148,7 @@ Provide improvements as JSON:
       return {
         data: improved,
         confidence: improvements.confidenceScore ?? 0.85,
-        callResult,
+        callResult: { content: '', model: 'claude-sonnet-4-20250514', inputTokens: 0, outputTokens: 0, latencyMs: 0, costUsd: 0, cached: false },
       };
     } catch (err) {
       this.logger.warn({ err }, 'LLM refinement failed, using rule-based result');
