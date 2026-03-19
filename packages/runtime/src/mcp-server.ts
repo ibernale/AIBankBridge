@@ -14,6 +14,7 @@ import { AgentRegistry } from './agent-registry.js';
 import { registerAuthMiddleware, getAuthContext } from './auth-middleware.js';
 import * as authService from './auth-service.js';
 import * as marketplace from './marketplace-manager.js';
+import * as webhooks from './webhook-manager.js';
 import { executeBodySchema, registerBodySchema, validateBody } from './validation.js';
 import type {
   ConnectorRegistryEntry,
@@ -1145,6 +1146,77 @@ export class MCPServer {
       } catch (error) {
         const msg = error instanceof Error ? error.message : 'Failed to rate';
         return reply.status(400).send({ error: msg });
+      }
+    });
+
+    // =====================================================
+    // SDK Generation (Feature 17)
+    // =====================================================
+
+    this.app.get('/api/marketplace/:id/sdk', async (request: FastifyRequest, reply: FastifyReply) => {
+      try {
+        const { id } = request.params as { id: string };
+        const connector = await marketplace.getMarketplaceConnector(id);
+        if (!connector) return reply.status(404).send({ error: 'Connector not found' });
+
+        const { generateSDK } = await import('@bankbridge/builder/src/sdk-generator.js');
+        const sdk = generateSDK({
+          name: connector.name,
+          description: connector.description,
+          inputSchema: (connector.specData['inputSchema'] as Record<string, unknown>) ?? {},
+          outputSchema: (connector.specData['outputSchema'] as Record<string, unknown>) ?? {},
+          supportedBanks: connector.bankCoverage.map(b => ({ bankId: b.toLowerCase().replace(/\s+/g, '-'), bankName: b })),
+        });
+
+        reply.header('Content-Type', 'text/typescript');
+        reply.header('Content-Disposition', `attachment; filename="${connector.name}-sdk.ts"`);
+        return reply.send(sdk);
+      } catch (error) {
+        return reply.status(500).send({ error: 'Failed to generate SDK' });
+      }
+    });
+
+    // =====================================================
+    // Webhook Notifications (Feature 16)
+    // =====================================================
+
+    // POST /api/tenants/me/webhooks — Register webhook
+    this.app.post('/api/tenants/me/webhooks', async (request: FastifyRequest, reply: FastifyReply) => {
+      const auth = getAuthContext(request);
+      if (!auth) return reply.status(401).send({ error: 'Not authenticated' });
+      try {
+        const body = request.body as { url: string; events?: string[]; description?: string };
+        const webhook = await webhooks.registerWebhook(auth.tenantId, body);
+        return reply.status(201).send({ webhook: { ...webhook, secret: webhook.secret }, message: 'Save the webhook secret — it is used to verify signatures.' });
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : 'Failed to register webhook';
+        return reply.status(400).send({ error: msg });
+      }
+    });
+
+    // GET /api/tenants/me/webhooks — List webhooks
+    this.app.get('/api/tenants/me/webhooks', async (request: FastifyRequest, reply: FastifyReply) => {
+      const auth = getAuthContext(request);
+      if (!auth) return reply.status(401).send({ error: 'Not authenticated' });
+      try {
+        const list = await webhooks.listWebhooks(auth.tenantId);
+        // Mask secrets for listing
+        return reply.send({ webhooks: list.map(w => ({ ...w, secret: w.secret.slice(0, 8) + '...' })) });
+      } catch (error) {
+        return reply.status(500).send({ error: 'Failed to list webhooks' });
+      }
+    });
+
+    // DELETE /api/tenants/me/webhooks/:id — Delete webhook
+    this.app.delete('/api/tenants/me/webhooks/:id', async (request: FastifyRequest, reply: FastifyReply) => {
+      const auth = getAuthContext(request);
+      if (!auth) return reply.status(401).send({ error: 'Not authenticated' });
+      try {
+        const { id } = request.params as { id: string };
+        const deleted = await webhooks.deleteWebhook(auth.tenantId, id);
+        return deleted ? reply.send({ success: true }) : reply.status(404).send({ error: 'Webhook not found' });
+      } catch (error) {
+        return reply.status(500).send({ error: 'Failed to delete webhook' });
       }
     });
 
