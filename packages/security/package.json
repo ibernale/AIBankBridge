@@ -10,7 +10,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "ioredis": "^5.10.0",
+    "ioredis": "^5.10.1",
     "jsonwebtoken": "^9.0.0",
     "node-fetch": "^3.3.0",
     "pino": "^9.0.0",
