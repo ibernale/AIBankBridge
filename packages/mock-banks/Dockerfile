@@ -1,4 +1,4 @@
-FROM node:20.11-alpine@sha256:bf77dc26e48ea95fca9d1aceb5acfa69d2e546b765ec2abfb502975f1a2bf7dc AS base
+FROM node:25.9-alpine@sha256:bdf2cca6fe3dabd014ea60163eca3f0f7015fbd5c7ee1b0e9ccb4ced6eb02ef4 AS base
 
 # Security: run as non-root user
 RUN addgroup -S bankbridge && adduser -S bankbridge -G bankbridge
